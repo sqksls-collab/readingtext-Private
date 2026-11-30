@@ -3499,17 +3499,17 @@ async function recFees(main, head, cls, B, feeId) {
     <div class="card"><h2 style="margin-top:0">새 교재비</h2><form id="ff" class="flex wrap" style="align-items:flex-end">
       <label style="margin:0;flex:1;min-width:150px">항목<input name="title" placeholder="예: 11월 매무새 교재비" required></label>
       <label style="margin:0">금액(원)<input name="amount" type="number" min="0" step="100" style="width:120px" required></label>
-      <label class="inline" style="margin:0 0 10px"><input type="checkbox" name="online"> 💳 앱에서 카드 결제 받기</label>
+      <label class="inline" style="margin:0 0 10px"><input type="checkbox" name="online"> 💳 앱에서 결제 받기 (카드·계좌 입금)</label>
       <button class="btn primary">만들기</button></form>
       <p class="small muted" style="margin-bottom:0">재원생 전원에게 청구돼요. 낼 필요 없는 학생은 만든 뒤 '제외'를 누르면 돼요. 학부모 화면에만 보여요. <b>💳 카드 결제</b>를 켜면 학생·학부모 화면에 결제 버튼이 생기고, 둘 중 한 명만 결제할 수 있어요.</p></div>
     ${fees.length ? `<div class="flex wrap" style="gap:6px;margin-bottom:12px">${fees.map(f => { const n = items.filter(x => x.fee_id === f.id && !x.paid_at).length;
       return `<a class="btn sm ${f.id === fee.id ? 'primary' : ''}" href="#/t/records/${cls.id}/fees/${f.id}">${esc(f.title)}${n ? ` · 미납 ${n}` : ' ✓'}</a>`; }).join('')}</div>
-    <div class="card"><div class="flex between wrap"><h2 style="margin:0">${esc(fee.title)} <span class="muted small">${won(fee.amount)}</span>${fee.online_pay ? ' ' + badge('💳 카드 결제', 'blue') : ''}</h2>
+    <div class="card"><div class="flex between wrap"><h2 style="margin:0">${esc(fee.title)} <span class="muted small">${won(fee.amount)}</span>${fee.online_pay ? ' ' + badge('💳 앱 결제', 'blue') : ''}</h2>
       <span class="flex wrap" style="gap:6px"><button class="btn sm" id="fmsg">알림 문구 수정</button>${unpaid.length ? `<button class="btn sm primary" id="fpush">미납 ${unpaid.length}명 학부모에게 알림</button>` : ''}</span></div>
       <p class="small muted">낸 사람 ${rows.length - unpaid.length} / ${rows.length}명</p>
       ${rows.map(({ x, r }) => `<div class="flex between" style="padding:8px 0;border-bottom:1px solid var(--line);gap:8px">
-        <span><b>${esc(r.name)}</b> ${x.paid_at ? badge(`납부 ${REC.md(x.paid_at)}${x.pay_status === 'paid' ? ` · 카드(${x.pay_role === 'parent' ? '학부모' : '학생'})` : ''}`, 'ok') : x.pay_status === 'pending' ? badge(`결제 중 · ${x.pay_role === 'parent' ? '학부모' : '학생'} ${esc(x.payer_name || '')}`, 'warn') : badge('미납', 'bad')}${x.pay_status === 'refunded' ? ' ' + badge('환불됨') : ''}${x.notified_at ? ` <span class="small muted">알림 ${fmtDate(x.notified_at)}</span>` : ''}</span>
-        <span class="flex" style="gap:6px">${x.pay_status === 'pending' && !x.paid_at ? `<button class="btn sm" data-unpend="${x.id}" title="결제를 시작만 하고 끝내지 않았을 때">결제 중 풀기</button>` : ''}${x.paid_at ? `<button class="btn sm" data-unpay="${x.id}">취소</button>` : `<button class="btn sm primary" data-pay="${x.id}">✓ 냄</button>${r.parent_phone ? `<a class="btn sm" href="#" data-fsms="${x.id}">📱</a>` : ''}`}
+        <span><b>${esc(r.name)}</b> ${x.paid_at ? badge(`납부 ${REC.md(x.paid_at)}${x.pay_status === 'paid' ? ` · ${x.paid_amount ? '카드' : '계좌'}(${x.pay_role === 'parent' ? '학부모' : '학생'})` : ''}`, 'ok') : x.pay_status === 'bank_wait' ? badge(`🏦 입금 확인 대기 · ${x.pay_role === 'parent' ? '학부모' : '학생'} ${esc(x.payer_name || '')} · ${fmtDate(x.pay_started_at)}`, 'bad') : x.pay_status === 'pending' ? badge(`카드 결제 중 · ${x.pay_role === 'parent' ? '학부모' : '학생'} ${esc(x.payer_name || '')}`, 'warn') : badge('미납', 'bad')}${x.pay_status === 'refunded' ? ' ' + badge('환불됨') : ''}${x.notified_at ? ` <span class="small muted">알림 ${fmtDate(x.notified_at)}</span>` : ''}</span>
+        <span class="flex" style="gap:6px">${['pending', 'bank_wait'].includes(x.pay_status) && !x.paid_at ? `<button class="btn sm" data-unpend="${x.id}" title="결제를 시작만 하고 끝내지 않았을 때">결제 중 풀기</button>` : ''}${x.paid_at ? `<button class="btn sm" data-unpay="${x.id}">취소</button>` : `<button class="btn sm primary" data-pay="${x.id}">✓ 냄</button>${r.parent_phone ? `<a class="btn sm" href="#" data-fsms="${x.id}">📱</a>` : ''}`}
           ${isHead() ? `<button class="btn sm" data-fdel="${x.id}">제외</button>` : ''}</span></div>`).join('') || empty('청구 대상이 없어요')}
       ${isHead() ? '<p style="margin-bottom:0"><button class="btn sm danger" id="feedel">이 교재비 삭제</button></p>' : ''}</div>` : `<div class="card">${empty('아직 교재비가 없어요')}</div>`}`;
   const f = main.querySelector('#ff');
@@ -3550,11 +3550,11 @@ async function recFees(main, head, cls, B, feeId) {
   main.addEventListener('click', async ev => {
     feeSms(ev, its, fee, B);
     const p = ev.target.closest('[data-pay]'), u = ev.target.closest('[data-unpay]'), dl = ev.target.closest('[data-fdel]');
-    if (p) { await q(sb.from('fee_items').update({ paid_at: todayISO() }).eq('id', p.dataset.pay)); route(); }
+    if (p) { const it0 = its.find(y => y.id === p.dataset.pay); await q(sb.from('fee_items').update({ paid_at: todayISO(), ...(it0?.pay_status === 'bank_wait' ? { pay_status: 'paid' } : {}) }).eq('id', p.dataset.pay)); route(); }
     if (u) { await q(sb.from('fee_items').update({ paid_at: null }).eq('id', u.dataset.unpay)); route(); }
     const up = ev.target.closest('[data-unpend]');
     if (up && confirm('결제 중 상태를 풀까요?\n풀면 학생·학부모가 결제를 처음부터 다시 할 수 있어요.\n(혹시 결제창이 열려 있으면 페이앱 상점관리자에서 그 요청을 취소해 주세요)')) {
-      await q(sb.from('fee_items').update({ pay_status: 'cancelled' }).eq('id', up.dataset.unpend).eq('pay_status', 'pending')); route(); }
+      await q(sb.from('fee_items').update({ pay_status: 'cancelled' }).eq('id', up.dataset.unpend).in('pay_status', ['pending', 'bank_wait'])); route(); }
     if (dl && confirm('이 학생을 이번 교재비 청구에서 뺄까요?')) { await q(sb.from('fee_items').delete().eq('id', dl.dataset.fdel)); route(); }
     if (ev.target.id === 'feedel' && confirm(`'${fee.title}' 교재비를 통째로 지울까요?`)) { await q(sb.from('fees').delete().eq('id', fee.id)); location.hash = `/t/records/${cls.id}/fees`; }
   });
@@ -3587,21 +3587,24 @@ async function feeTermsModal() {
   modal(`<h2>교재 구매 안내</h2>${lines.join('') || '<p class="small muted">안내 문구가 아직 없습니다.</p>'}<div class="flex wrap" style="margin-top:10px"><button class="btn" data-close>닫기</button></div>`);
 }
 async function feePayCard(profileId, who) {
-  const ro = await q(sb.from('roster').select('id').eq('profile_id', profileId));
+  const ro = await q(sb.from('roster').select('id, name').eq('profile_id', profileId));
   if (!ro.length) return '';
-  const all = await q(sb.from('fee_items').select('id, paid_at, pay_status, pay_role, payer_id, payer_name, fee:fee_id(title, amount, online_pay)').in('roster_id', ro.map(r => r.id)));
+  const all = await q(sb.from('fee_items').select('id, paid_at, pay_status, pay_role, payer_id, payer_name, roster_id, fee:fee_id(title, amount, online_pay)').in('roster_id', ro.map(r => r.id)));
+  state.feeItems = Object.fromEntries(all.map(x => [x.id, { ...x, student: ro.find(r => r.id === x.roster_id)?.name || '' }]));
   const wk = Date.now() - 5 * 864e5;
   const items = all.filter(x => x.fee?.online_pay && (!x.paid_at || new Date(x.paid_at).getTime() >= wk));
   if (!items.length) return '';
   const row = x => {
     const mine = x.payer_id === uid();
     if (x.paid_at || x.pay_status === 'paid') return `<div class="feerow"><span><b>${esc(x.fee.title)}</b> · ${won(x.fee.amount)}</span><span>${badge(`결제 완료 ✓ (${x.pay_role === 'parent' ? '학부모' : x.pay_role === 'student' ? '학생' : '현장'})`, 'ok')}</span></div>`;
+    if (x.pay_status === 'bank_wait') return `<div class="feerow"><span><b>${esc(x.fee.title)}</b> · ${won(x.fee.amount)}</span><span>${badge(`입금 확인 중 (${x.pay_role === 'parent' ? '학부모' : '학생'})`, 'warn')}</span></div>
+      <p class="small muted" style="margin:4px 0 0">선생님이 입금을 확인하면 '결제 완료'로 바뀝니다.${mine ? ' <a href="#" data-feebank="' + x.id + '">계좌 다시 보기</a>' : ''}</p>`;
     if (x.pay_status === 'pending' && !mine) return `<div class="feerow"><span><b>${esc(x.fee.title)}</b> · ${won(x.fee.amount)}</span><span>${badge(`${x.pay_role === 'parent' ? '학부모님' : '학생'}이 결제 중`, 'warn')}</span></div>
       <p class="small muted" style="margin:4px 0 0">중복 결제를 막기 위해 다른 분은 결제할 수 없습니다.</p>`;
     return `<div class="feerow"><span><b>${esc(x.fee.title)}</b> · ${won(x.fee.amount)}${x.pay_status === 'pending' ? ` ${badge('결제 진행 중', 'warn')}` : ''}</span>
       <button class="btn primary" data-feepay="${x.id}">💳 ${x.pay_status === 'pending' ? '결제창 다시 열기' : '결제하기'}</button></div>`;
   };
-  const open = items.some(x => !x.paid_at && x.pay_status !== 'paid');
+  const open = items.some(x => !x.paid_at && x.pay_status !== 'paid' && x.pay_status !== 'bank_wait');
   return `<div class="card" style="${open ? 'border:2px solid var(--primary)' : ''}"><h2 style="margin-top:0">📚 교재비</h2>${items.map(row).join('')}
     ${open ? `<label class="inline small" style="margin:10px 0 0"><input type="checkbox" data-feeagree> <a href="#" data-feeterms>판매·환불 안내와 개인정보 처리</a>를 확인했어요</label>
       <p class="small muted" style="margin:6px 0 0">학부모님과 학생 중 한 명만 결제하면 됩니다. 교재는 수업 시간에 나누어 드립니다.</p>` : ''}</div>`;
@@ -3609,6 +3612,7 @@ async function feePayCard(profileId, who) {
 function wireFeePay(root) {
   root.addEventListener('click', async e => {
     if (e.target.closest('[data-feeterms]')) { e.preventDefault(); feeTermsModal(); return; }
+    const fb = e.target.closest('[data-feebank]'); if (fb) { e.preventDefault(); feeBankModal(fb.dataset.feebank, true); return; }
     const b = e.target.closest('[data-feepay]'); if (!b) return;
     if (!root.querySelector('[data-feeagree]')?.checked) return toast('판매·환불 안내를 확인하고 체크해 주세요', 'err');
     let method = null;
@@ -3632,9 +3636,34 @@ function wireFeePay(root) {
     const m = modal(`<h2>결제 방법을 골라 주세요</h2>
       <div class="grid" style="grid-template-columns:1fr 1fr;gap:10px;margin:14px 0">
         <button class="btn primary" data-pm="card" style="padding:18px 8px;font-size:16px">💳<br>카드</button>
-        <button class="btn primary" data-pm="rbank" style="padding:18px 8px;font-size:16px">🏦<br>계좌이체</button></div>
+        <button class="btn primary" data-pm="bank" style="padding:18px 8px;font-size:16px">🏦<br>계좌 입금</button></div>
       <div class="flex wrap" style="margin-top:10px"><button class="btn" data-close>닫기</button></div>`);
-    m.addEventListener('click', ev => { const x = ev.target.closest('[data-pm]'); if (!x) return; method = x.dataset.pm; m.remove(); go(); });
+    m.addEventListener('click', ev => { const x = ev.target.closest('[data-pm]'); if (!x) return; m.remove(); if (x.dataset.pm === 'bank') return feeBankModal(b.dataset.feepay); method = x.dataset.pm; go(); });
+  });
+}
+// 🏦 계좌 입금: 계좌번호 복사 → '입금했어요' → 선생님 확인
+async function feeBankModal(itemId, already) {
+  let v = '';
+  try { v = (await q(sb.from('app_settings').select('value').eq('key', 'fee_bank').maybeSingle()))?.value || ''; } catch (_) {}
+  const [bank, num, holder] = String(v).split('|');
+  const it = state.feeItems?.[itemId] || {};
+  if (!num) return toast('입금 계좌가 아직 없습니다. 선생님께 문의해 주세요.', 'err');
+  const m = modal(`<h2>🏦 계좌 입금</h2>
+    <div class="card" style="background:var(--bg);margin:10px 0">
+      <p class="small muted" style="margin:0">${esc(bank || '')}</p>
+      <div class="flex between" style="gap:8px;align-items:center"><b style="font-size:20px;letter-spacing:.5px">${esc(num)}</b><button class="btn sm" id="fbcopy">복사</button></div>
+      <p class="small" style="margin:4px 0 0">예금주 <b>${esc(holder || '')}</b></p>
+      <p style="margin:10px 0 0">금액 <b>${won(it.fee?.amount)}</b></p></div>
+    <p class="small" style="margin:0">입금자명은 <b>학생 이름(${esc(it.student || '')})</b>으로 해 주세요.</p>
+    <div class="flex wrap" style="margin-top:12px">${already ? '' : '<button class="btn primary" id="fbdone">입금했어요</button>'}<button class="btn" data-close>닫기</button></div>`);
+  m.querySelector('#fbcopy').onclick = () => { copy(num); toast('계좌번호를 복사했습니다'); };
+  m.querySelector('#fbdone')?.addEventListener('click', async ev => {
+    const btn = ev.currentTarget; busy(btn, true, '처리 중…');
+    const { data, error } = await sb.functions.invoke('bookpay', { body: { action: 'bank', item_id: itemId } });
+    busy(btn, false);
+    let msg = data?.error; if (error && !msg) { try { msg = (await error.context?.json())?.error; } catch (_) {} }
+    if (msg || !data?.ok) return toast(msg || '잠시 뒤 다시 해 주세요', 'err');
+    m.remove(); toast('입금 확인을 요청했습니다. 선생님이 확인하면 결제 완료로 바뀝니다.'); route();
   });
 }
 async function parentFeeHint() {
@@ -3642,7 +3671,7 @@ async function parentFeeHint() {
   const ro = await q(sb.from('roster').select('id, profile_id').in('profile_id', state.kids.map(k => k.id)));
   if (!ro.length) return '';
   const its = await q(sb.from('fee_items').select('roster_id, paid_at, pay_status, fee:fee_id(online_pay)').in('roster_id', ro.map(r => r.id)).is('paid_at', null));
-  const kidIds = [...new Set(its.filter(x => x.fee?.online_pay && x.pay_status !== 'paid').map(x => ro.find(r => r.id === x.roster_id)?.profile_id).filter(Boolean))];
+  const kidIds = [...new Set(its.filter(x => x.fee?.online_pay && x.pay_status !== 'paid' && x.pay_status !== 'bank_wait').map(x => ro.find(r => r.id === x.roster_id)?.profile_id).filter(Boolean))];
   return kidIds.map(id => { const k = state.kids.find(x => x.id === id); return k ? `<a class="card" href="#/child/${k.id}" style="display:flex;align-items:center;gap:12px;color:inherit;border:2px solid var(--primary)"><span style="font-size:24px">📚</span><div style="flex:1"><b>${esc(k.full_name)} 교재비 결제</b><br><span class="small muted">눌러서 카드로 결제할 수 있어요</span></div><b style="color:var(--primary)">→</b></a>` : ''; }).join('');
 }
 async function feeDone() {
