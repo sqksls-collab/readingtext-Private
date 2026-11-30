@@ -86,6 +86,9 @@ label.inline{display:inline-flex;align-items:center;gap:6px;margin-right:16px;co
 .badge.warn{background:var(--warn-weak);color:var(--warn)}
 .badge.bad{background:var(--bad-weak);color:var(--bad)}
 .badge.blue{background:var(--primary-weak);color:var(--primary)}
+.badge.hot{background:var(--primary);color:#fff}
+.row.qrow-answered{border-left:4px solid var(--primary);background:var(--primary-weak)}
+.row.qrow-resolved .row-title{color:var(--muted);font-weight:500}
 .row{display:flex;align-items:center;gap:14px;padding:13px 4px;border-bottom:1px solid var(--line);color:var(--text)}
 .row:last-child{border-bottom:0}
 a.row:hover{background:#fafbfd}
@@ -172,6 +175,7 @@ details summary{cursor:pointer;color:var(--primary);font-size:13px}
 .up{color:var(--ok);font-weight:700}.down{color:var(--bad);font-weight:700}
 .pushbar{display:flex;align-items:center;gap:12px;background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;margin-bottom:16px}
 .pushbar div{flex:1;font-size:14px}
+.feerow{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--line)}
 .pushbar.loud{background:var(--warn-weak);border:2px solid #f0c66b}
 .numgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:6px}
 .numgrid button{border:1px solid var(--line);border-radius:9px;background:#fff;padding:9px 0;font-size:15px;cursor:pointer}
@@ -859,6 +863,7 @@ async function studentRoute([a, b, c]) {
   if (a === 'report') return sReport();
   if (a === 'qna') return sQna(b);
   if (a === 'quiz') return sQuiz(b, c);
+  if (a === 'fee-done') return feeDone();
   location.hash = '/';
 }
 
@@ -913,12 +918,12 @@ async function sHome() {
   const main = layout('/');
   const [d, S] = await Promise.all([loadStudentData(), loadSettings().catch(() => ({}))]);
   state.myBook = null;
-  const book = await myBookCard(uid(), 'student').catch(() => '');
+  const [book, fee] = await Promise.all([myBookCard(uid(), 'student').catch(() => ''), feePayCard(uid(), 'student').catch(() => '')]);
   const todoV = d.videos.filter(v => !d.pm[v.id]?.completed);
   const todoA = d.assignments.filter(a => !d.asgDone(a));
   const graded = Object.values(d.sm).filter(s => s.graded_at && !d.ctx.asg[s.assignment_id]);
   main.innerHTML = `${installBanner()}<div id="pushbar"></div><div class="hello">${greetKind(state.myBook) === 'perfect' ? '<span class="hello-star"><img src="icons/emblem.png" alt=""><i>✨</i></span>' : '<img src="icons/emblem.png" alt="">'}<h1 class="page" style="margin:0">${esc(state.profile.full_name)} 학생,<br>${esc(greetingFor(S, state.myBook))}</h1></div>
-    ${book}
+    ${fee}${book}
     <div class="grid stats">
       ${stat(`${d.videos.length - todoV.length} / ${d.videos.length}`, '완료한 영상')}
       ${stat(todoA.length, '제출할 숙제')}
@@ -929,7 +934,7 @@ async function sHome() {
     <div class="card"><h2>제출할 숙제</h2>${todoA.length ? todoA.map(a => assignRow(a, null, '#/assignment/' + a.id, d.ctx.asg[a.id])).join('') : empty('제출할 숙제가 없어요! 🎉')}</div>
     ${graded.length ? `<div class="card"><h2>최근 채점 결과</h2>${graded.sort((x, y) => new Date(y.graded_at) - new Date(x.graded_at)).slice(0, 5)
       .map(s => { const a = d.assignments.find(x => x.id === s.assignment_id); return a ? assignRow(a, s, '#/assignment/' + a.id) : ''; }).join('')}</div>` : ''}`;
-  fillPushBar();
+  fillPushBar(); wireFeePay(main);
 }
 
 async function sVideos() {
@@ -1288,19 +1293,38 @@ async function sVocab(id) {
 /* =====================================================================
    앱 재시험 (객관식 · 5분 · 화면 나가면 불통과 · 10분 뒤 재응시)
    ===================================================================== */
+const QUIZ_INTRO_DEFAULT = `⏱️ {시간}분 안에 풀어요. 시간이 끝나면 자동으로 제출돼요.
+🚫 시험 중에 다른 앱이나 다른 화면으로 나가면 바로 불통과예요. (카톡 확인, 홈 버튼, 화면 끄기 모두 포함)
+🔕 시작 전에 방해 금지 모드를 켜 주세요. 알림을 누르면 화면을 나간 걸로 돼요.
+🔁 틀린 개수만 알려 줘요. 통과 못 하면 {재응시}분 뒤에 다시 볼 수 있어요. 통과할 때까지 몇 번이든 돼요.
+🪪 화면에 내 이름이 찍혀 있어요. 캡처해서 돌리면 누가 했는지 다 보여요.`;
+// 안내 문구 한 줄씩: 맨 앞이 이모지면 아이콘으로, {시간}·{재응시}는 실제 값으로
+function introLines(text, mins, retry) {
+  return String(text).split('\n').map(l => l.trim()).filter(Boolean).map(l => {
+    const m = /^(\p{Extended_Pictographic}[️‍\p{Extended_Pictographic}]*)\s*(.*)$/u.exec(l);
+    const body = esc(m ? m[2] : l).replaceAll('{시간}', `<b>${mins}</b>`).replaceAll('{재응시}', `<b>${retry}</b>`);
+    return [m ? m[1] : '', body];
+  });
+}
+async function quizInfo(dayId, slot) {
+  const d = await q(sb.from('class_days').select('t1_quiz,t2_quiz').eq('id', dayId).single());
+  const qid = d[slot + '_quiz']; if (!qid) return null;
+  const [qz, st] = await Promise.all([q(sb.from('quizzes').select('title,time_limit,retry_min,intro').eq('id', qid).single()),
+    q(sb.from('app_settings').select('value').eq('key', 'quiz_intro').maybeSingle()).catch(() => null)]);
+  return { ...qz, def: st?.value || null };
+}
 async function sQuiz(dayId, slot) {
   const main = layout('/');
   if (!['t1', 't2'].includes(slot)) { location.hash = '/'; return; }
   let seen = false; try { seen = localStorage.getItem('quizIntro') === '1'; } catch (e) {}
-  const rules = [['⏱️', '<b>5분</b> 안에 풀어요. 시간이 끝나면 자동으로 제출돼요.'],
-    ['🚫', '시험 중에 <b>다른 앱이나 다른 화면으로 나가면 바로 불통과</b>예요. (카톡 확인, 홈 버튼, 화면 끄기 모두 포함)'],
-    ['🔕', '시작 전에 <b>방해 금지 모드</b>를 켜 주세요. 알림을 누르면 화면을 나간 걸로 돼요.'],
-    ['🔁', '틀린 개수만 알려 줘요. 통과 못 하면 <b>10분 뒤</b>에 다시 볼 수 있어요. 통과할 때까지 몇 번이든 돼요.'],
-    ['🪪', '화면에 내 이름이 찍혀 있어요. 캡처해서 돌리면 누가 했는지 다 보여요.']];
+  const info = await quizInfo(dayId, slot).catch(() => null);
+  const mins = info ? Math.round(info.time_limit / 60) : 5, retry = info?.retry_min ?? 10;
+  const custom = !!info?.intro;
+  const rules = introLines(info?.intro || info?.def || QUIZ_INTRO_DEFAULT, mins, retry);
   const intro = () => {
-    main.innerHTML = `<a class="back" href="#/">← 홈으로</a><h1 class="page">📝 앱 재시험</h1>
-      <div class="card">${seen ? `<p style="margin:0">5분 · 나가면 불통과 · 방해 금지 모드 켜기 · 10분 뒤 재응시</p>`
-        : `<h2>처음이니까 꼭 읽어 주세요</h2>${rules.map(([i, t]) => `<div class="flex" style="gap:10px;align-items:flex-start;margin:10px 0"><span style="font-size:22px">${i}</span><span>${t}</span></div>`).join('')}`}
+    main.innerHTML = `<a class="back" href="#/">← 홈으로</a><h1 class="page">📝 ${esc(info?.title || '앱 재시험')}</h1>
+      <div class="card">${seen && !custom ? `<p style="margin:0">${mins}분 · 나가면 불통과 · 방해 금지 모드 켜기 · ${retry}분 뒤 재응시</p>`
+        : `<h2>${custom ? '시험 안내' : '처음이니까 꼭 읽어 주세요'}</h2>${rules.map(([i, t]) => `<div class="flex" style="gap:10px;align-items:flex-start;margin:10px 0">${i ? `<span style="font-size:22px">${i}</span>` : ''}<span>${t}</span></div>`).join('')}`}
         <button class="btn primary w100" id="go" style="padding:14px;margin-top:12px">${seen ? '시작하기' : '읽었어요, 시작하기'}</button></div>`;
     main.querySelector('#go').onclick = start;
   };
@@ -1321,7 +1345,7 @@ async function sQuiz(dayId, slot) {
         : res.status === 'left' ? `<div style="font-size:48px">🚫</div><h2>불통과</h2><p>시험 중에 화면을 나가서 불통과예요.</p>`
         : res.status === 'timeout' ? `<div style="font-size:48px">⏱️</div><h2>불통과</h2><p>시간이 지나서 불통과예요.</p>`
         : `<div style="font-size:48px">😢</div><h2>불통과</h2><p>틀린 개수 <b style="color:var(--bad)">${res.wrong}</b>개${res.mode !== 'score' && res.cut != null ? ` <span class="muted">(${+res.cut}개 이상 틀리면 불통과)</span>` : ''}</p>`}
-        ${ok ? '' : `<p class="muted small">10분 뒤에 다시 볼 수 있어요${res.next_at ? ` (${fmtDate(res.next_at)})` : ''}.</p>`}
+        ${ok ? '' : `<p class="muted small">${retry}분 뒤에 다시 볼 수 있어요${res.next_at ? ` (${fmtDate(res.next_at)})` : ''}.</p>`}
         <a class="btn w100" href="#/" style="margin-top:8px">홈으로</a></div>
       ${review.length ? `<div class="card"><h2>틀린 문제 다시 보기 <span class="muted small">${review.length}개</span></h2>
         ${review.map(r => { const it = qs[r.no - 1];
@@ -1410,6 +1434,7 @@ function vocabForm(t = {}, videos = [], cats = []) {
     <div class="full">
       <label class="inline" data-selfonly><input type="checkbox" name="require_photo" ${t.require_photo ? 'checked' : ''}> 채점한 시험지 사진 필수</label>
       <label class="inline" data-selfonly><input type="checkbox" name="lock_after_due" ${t.lock_after_due !== false ? 'checked' : ''}> 마감 후 수정 막기</label>
+      <label class="inline"><input type="checkbox" name="no_result" ${t.no_result ? 'checked' : ''}> 결과를 받지 않는 자료예요 <span class="muted small">(해설지 등 · 미흡 현황에 안 나와요)</span></label>
       <label class="inline"><input type="checkbox" name="use_grade" ${t.use_grade ? 'checked' : ''}> 등급·백분위도 기록 (모고용)</label></div></div>`;
 }
 function wireVocabForm(f) {
@@ -1436,7 +1461,7 @@ async function saveVocab(f, existing) {
   const row = { title: f.title.value.trim(), category: f.category.value.trim() || '테스트', grading: f.grading.value, class_id: f.class_id.value || null, total: +f.total.value,
     open_at: f.open_at.value ? new Date(f.open_at.value).toISOString() : new Date().toISOString(),
     due_at: f.due_at.value ? new Date(f.due_at.value).toISOString() : null, video_id: f.video_id.value || null,
-    require_photo: f.grading.value !== 'staff' && f.require_photo.checked, lock_after_due: f.lock_after_due.checked, use_grade: f.use_grade.checked };
+    require_photo: f.grading.value !== 'staff' && f.require_photo.checked, lock_after_due: f.lock_after_due.checked, use_grade: f.use_grade.checked, no_result: f.no_result.checked };
   if (f.grading.value === 'selfscore' || existing?.ask_wrong) { row.ask_wrong = f.grading.value === 'selfscore' && f.ask_wrong.checked; row.qcount = row.ask_wrong ? Math.max(1, Math.min(200, +f.qcount.value || 40)) : null; }
   if (row.grading === 'self') { try { localStorage.setItem('vocabTotal', row.total); } catch (e) {} }
   const files = [...f.file.files];
@@ -1849,12 +1874,13 @@ async function loadKids() {
 async function parentRoute([a, b]) {
   state.kids = await loadKids();
   if (a === 'child' && b) return pChild(b);
+  if (a === 'fee-done') return feeDone();
   return pHome();
 }
 async function pHome() {
   const main = layout('/');
-  const reports = await Promise.all(state.kids.map(k => loadReport(k.id).catch(() => null)));
-  main.innerHTML = `${installBanner()}<div id="pushbar"></div>
+  const [reports, feeHint] = await Promise.all([Promise.all(state.kids.map(k => loadReport(k.id).catch(() => null))), parentFeeHint().catch(() => '')]);
+  main.innerHTML = `${installBanner()}<div id="pushbar"></div>${feeHint}
     <div class="hello"><img src="icons/emblem.png" alt=""><h1 class="page" style="margin:0">${esc(state.profile.full_name)}님, 안녕하세요</h1></div>
     ${state.kids.length ? reports.map((r, i) => { const k = state.kids[i]; if (!r) return '';
       const st = r.study || {}, cats = (r.categories || []).slice(0, 3);
@@ -1875,9 +1901,9 @@ async function pHome() {
 async function pChild(id) {
   const main = layout('/child/' + id);
   if (!state.kids.find(k => k.id === id)) { main.innerHTML = `<div class="card">${empty('연결된 자녀가 아니에요')}</div>`; return; }
-  const [r, book, fee] = await Promise.all([loadReport(id), myBookCard(id, 'parent').catch(() => ''), parentFeeCard(id).catch(() => '')]);
-  main.innerHTML = `<div id="pushbar" class="no-print"></div>` + `<div class="no-print">${fee}${book}</div>` + reportHTML(r);
-  fillPushBar();
+  const [r, book, fee, feeOn] = await Promise.all([loadReport(id), myBookCard(id, 'parent').catch(() => ''), parentFeeCard(id).catch(() => ''), feePayCard(id, 'parent').catch(() => '')]);
+  main.innerHTML = `<div id="pushbar" class="no-print"></div>` + `<div class="no-print">${feeOn}${fee}${book}</div>` + reportHTML(r);
+  fillPushBar(); wireFeePay(main);
 }
 
 /* =====================================================================
@@ -2903,12 +2929,15 @@ function recDay(main, head, cls, B, dayId) {
     ${d.t1_quiz || d.t2_quiz ? '<div class="card" id="qatt"><h2>앱 재시험 기록</h2><p class="muted small">불러오는 중…</p></div>' : ''}`;
 
   // 앱 재시험 기록
-  if (d.t1_quiz || d.t2_quiz) q(sb.from('quiz_attempts').select('*').eq('day_id', d.id).order('started_at')).then(at => {
+  if (d.t1_quiz || d.t2_quiz) q(sb.from('quiz_attempts').select('*').eq('day_id', d.id).order('started_at')).then(async at => {
     const box = main.querySelector('#qatt'); if (!box) return;
+    const qids = ['t1', 't2'].map(t => d[t + '_quiz']).filter(Boolean);
+    const [qzs, defRow] = await Promise.all([q(sb.from('quizzes').select('id,title,time_limit,retry_min,intro').in('id', qids)), q(sb.from('app_settings').select('value').eq('key', 'quiz_intro').maybeSingle()).catch(() => null)]);
+    setTimeout(() => wireQuizIntro(box, d, qzs, defRow?.value || null), 0);
     const slots = ['t1', 't2'].filter(t => d[t + '_quiz']);
     const ST = { done: '제출', left: '화면 이탈', timeout: '시간 초과', running: '푸는 중' };
     const rows = B.roster.map(r => ({ r, by: Object.fromEntries(slots.map(t => [t, at.filter(x => x.roster_id === r.id && x.slot === t)])) })).filter(x => slots.some(t => x.by[t].length));
-    box.innerHTML = `<h2>앱 재시험 기록 <span class="small muted">5분 · 틀린 개수만 보여 줘요 · 10분 뒤 재응시</span></h2>${rows.length ? `<div class="tbl-wrap"><table><thead><tr><th>이름</th>${slots.map(t => `<th>${esc(d[t + '_name'])}</th>`).join('')}</tr></thead><tbody>
+    box.innerHTML = `<div class="flex between wrap"><h2 style="margin:0">앱 재시험 기록 <span class="small muted">틀린 개수만 보여 줘요</span></h2><button class="btn sm" id="qintro">✏️ 재시험 안내 문구</button></div><p class="small muted" id="qmeta"></p>${rows.length ? `<div class="tbl-wrap"><table><thead><tr><th>이름</th>${slots.map(t => `<th>${esc(d[t + '_name'])}</th>`).join('')}</tr></thead><tbody>
       ${rows.map(({ r, by }) => `<tr><td><b>${esc(r.name)}</b></td>${slots.map(t => { const L = by[t]; if (!L.length) return '<td><span class="na">-</span></td>';
         const pass = L.find(x => x.passed), left = L.filter(x => x.status === 'left').length;
         return `<td class="small" style="white-space:normal;min-width:170px">${pass ? badge('통과 ✓', 'ok') : badge('아직', 'warn')} ${L.length}번 응시${left ? ` · <b style="color:var(--bad)">이탈 ${left}</b>` : ''}
@@ -3427,6 +3456,34 @@ async function blReview(id, ok, B) {
   }
 }
 
+// 재시험 안내 문구 고치기 (시험마다 / 기본 문구)
+function wireQuizIntro(box, d, qzs, def) {
+  const meta = box.querySelector('#qmeta');
+  if (meta) meta.innerHTML = ['t1', 't2'].filter(t => d[t + '_quiz']).map(t => { const z = qzs.find(x => x.id === d[t + '_quiz']); return z ? `${esc(d[t + '_name'])}: ${Math.round(z.time_limit / 60)}분 · ${z.retry_min ?? 10}분 뒤 재응시${z.intro ? ' · 안내 문구 따로 있음' : ''}` : ''; }).filter(Boolean).join('<br>');
+  box.querySelector('#qintro')?.addEventListener('click', () => {
+    const slots = ['t1', 't2'].filter(t => d[t + '_quiz']);
+    const m = modal(`<h2>재시험 안내 문구</h2>
+      <p class="small muted" style="margin-top:0">학생이 재시험을 시작하기 전에 보는 안내예요. 한 줄에 하나씩 적고, 맨 앞에 이모지를 넣으면 아이콘으로 보여요. <b>{시간}</b>, <b>{재응시}</b>는 그 시험의 실제 분으로 바뀌어요.</p>
+      ${slots.length > 1 ? `<label>시험<select id="qis">${slots.map(t => `<option value="${t}">${esc(d[t + '_name'])}</option>`).join('')}</select></label>` : ''}
+      <textarea id="qit" style="min-height:200px"></textarea>
+      <label class="inline small"><input type="checkbox" id="qidef"> 앞으로 모든 재시험의 <b>기본 문구</b>로도 저장</label>
+      <div class="flex wrap" style="margin-top:10px"><button class="btn primary" id="qisave">저장</button><button class="btn" id="qireset">기본 문구로 되돌리기</button><button class="btn" data-close>닫기</button></div>`);
+    const cur = () => slots.length > 1 ? m.querySelector('#qis').value : slots[0];
+    const qz = () => qzs.find(x => x.id === d[cur() + '_quiz']);
+    const fill = () => { m.querySelector('#qit').value = qz()?.intro || def || QUIZ_INTRO_DEFAULT; };
+    fill(); m.querySelector('#qis')?.addEventListener('change', fill);
+    m.querySelector('#qisave').onclick = async () => {
+      const v = m.querySelector('#qit').value.trim();
+      if (m.querySelector('#qidef').checked) {
+        await q(sb.from('app_settings').upsert({ key: 'quiz_intro', value: v }, { onConflict: 'key' }));
+        await q(sb.from('quizzes').update({ intro: null }).eq('id', qz().id));
+      } else await q(sb.from('quizzes').update({ intro: v || null }).eq('id', qz().id));
+      m.remove(); toast('안내 문구를 저장했어요'); route();
+    };
+    m.querySelector('#qireset').onclick = async () => { await q(sb.from('quizzes').update({ intro: null }).eq('id', qz().id)); m.remove(); toast('기본 문구로 되돌렸어요'); route(); };
+  });
+}
+
 /* ---------- 2) 교재비 ---------- */
 const won = n => (+n || 0).toLocaleString('ko-KR') + '원';
 const feeMsg = (f, name) => (f.message || '안녕하세요, 송지희국어입니다.\n{이름} 학생 {항목} {금액} 안내드립니다.\n확인 부탁드립니다. 감사합니다.')
@@ -3442,22 +3499,23 @@ async function recFees(main, head, cls, B, feeId) {
     <div class="card"><h2 style="margin-top:0">새 교재비</h2><form id="ff" class="flex wrap" style="align-items:flex-end">
       <label style="margin:0;flex:1;min-width:150px">항목<input name="title" placeholder="예: 11월 매무새 교재비" required></label>
       <label style="margin:0">금액(원)<input name="amount" type="number" min="0" step="100" style="width:120px" required></label>
+      <label class="inline" style="margin:0 0 10px"><input type="checkbox" name="online"> 💳 앱에서 카드 결제 받기</label>
       <button class="btn primary">만들기</button></form>
-      <p class="small muted" style="margin-bottom:0">재원생 전원에게 청구돼요. 낼 필요 없는 학생은 만든 뒤 '제외'를 누르면 돼요. 학부모 화면에만 보여요.</p></div>
+      <p class="small muted" style="margin-bottom:0">재원생 전원에게 청구돼요. 낼 필요 없는 학생은 만든 뒤 '제외'를 누르면 돼요. 학부모 화면에만 보여요. <b>💳 카드 결제</b>를 켜면 학생·학부모 화면에 결제 버튼이 생기고, 둘 중 한 명만 결제할 수 있어요.</p></div>
     ${fees.length ? `<div class="flex wrap" style="gap:6px;margin-bottom:12px">${fees.map(f => { const n = items.filter(x => x.fee_id === f.id && !x.paid_at).length;
       return `<a class="btn sm ${f.id === fee.id ? 'primary' : ''}" href="#/t/records/${cls.id}/fees/${f.id}">${esc(f.title)}${n ? ` · 미납 ${n}` : ' ✓'}</a>`; }).join('')}</div>
-    <div class="card"><div class="flex between wrap"><h2 style="margin:0">${esc(fee.title)} <span class="muted small">${won(fee.amount)}</span></h2>
+    <div class="card"><div class="flex between wrap"><h2 style="margin:0">${esc(fee.title)} <span class="muted small">${won(fee.amount)}</span>${fee.online_pay ? ' ' + badge('💳 카드 결제', 'blue') : ''}</h2>
       <span class="flex wrap" style="gap:6px"><button class="btn sm" id="fmsg">알림 문구 수정</button>${unpaid.length ? `<button class="btn sm primary" id="fpush">미납 ${unpaid.length}명 학부모에게 알림</button>` : ''}</span></div>
       <p class="small muted">낸 사람 ${rows.length - unpaid.length} / ${rows.length}명</p>
       ${rows.map(({ x, r }) => `<div class="flex between" style="padding:8px 0;border-bottom:1px solid var(--line);gap:8px">
-        <span><b>${esc(r.name)}</b> ${x.paid_at ? badge(`납부 ${REC.md(x.paid_at)}`, 'ok') : badge('미납', 'bad')}${x.notified_at ? ` <span class="small muted">알림 ${fmtDate(x.notified_at)}</span>` : ''}</span>
-        <span class="flex" style="gap:6px">${x.paid_at ? `<button class="btn sm" data-unpay="${x.id}">취소</button>` : `<button class="btn sm primary" data-pay="${x.id}">✓ 냄</button>${r.parent_phone ? `<a class="btn sm" href="#" data-fsms="${x.id}">📱</a>` : ''}`}
+        <span><b>${esc(r.name)}</b> ${x.paid_at ? badge(`납부 ${REC.md(x.paid_at)}${x.pay_status === 'paid' ? ` · 카드(${x.pay_role === 'parent' ? '학부모' : '학생'})` : ''}`, 'ok') : x.pay_status === 'pending' ? badge(`결제 중 · ${x.pay_role === 'parent' ? '학부모' : '학생'} ${esc(x.payer_name || '')}`, 'warn') : badge('미납', 'bad')}${x.pay_status === 'refunded' ? ' ' + badge('환불됨') : ''}${x.notified_at ? ` <span class="small muted">알림 ${fmtDate(x.notified_at)}</span>` : ''}</span>
+        <span class="flex" style="gap:6px">${x.pay_status === 'pending' && !x.paid_at ? `<button class="btn sm" data-unpend="${x.id}" title="결제를 시작만 하고 끝내지 않았을 때">결제 중 풀기</button>` : ''}${x.paid_at ? `<button class="btn sm" data-unpay="${x.id}">취소</button>` : `<button class="btn sm primary" data-pay="${x.id}">✓ 냄</button>${r.parent_phone ? `<a class="btn sm" href="#" data-fsms="${x.id}">📱</a>` : ''}`}
           ${isHead() ? `<button class="btn sm" data-fdel="${x.id}">제외</button>` : ''}</span></div>`).join('') || empty('청구 대상이 없어요')}
       ${isHead() ? '<p style="margin-bottom:0"><button class="btn sm danger" id="feedel">이 교재비 삭제</button></p>' : ''}</div>` : `<div class="card">${empty('아직 교재비가 없어요')}</div>`}`;
   const f = main.querySelector('#ff');
   f.onsubmit = async e => {
     e.preventDefault();
-    const nf = await q(sb.from('fees').insert({ class_id: cls.id, title: f.title.value.trim(), amount: +f.amount.value }).select().single());
+    const nf = await q(sb.from('fees').insert({ class_id: cls.id, title: f.title.value.trim(), amount: +f.amount.value, online_pay: f.online.checked }).select().single());
     const targets = B.roster.filter(r => r.status === '재원');
     if (targets.length) await q(sb.from('fee_items').insert(targets.map(r => ({ fee_id: nf.id, roster_id: r.id }))));
     toast('교재비를 만들었어요'); location.hash = `/t/records/${cls.id}/fees/${nf.id}`;
@@ -3494,6 +3552,9 @@ async function recFees(main, head, cls, B, feeId) {
     const p = ev.target.closest('[data-pay]'), u = ev.target.closest('[data-unpay]'), dl = ev.target.closest('[data-fdel]');
     if (p) { await q(sb.from('fee_items').update({ paid_at: todayISO() }).eq('id', p.dataset.pay)); route(); }
     if (u) { await q(sb.from('fee_items').update({ paid_at: null }).eq('id', u.dataset.unpay)); route(); }
+    const up = ev.target.closest('[data-unpend]');
+    if (up && confirm('결제 중 상태를 풀까요?\n풀면 학생·학부모가 결제를 처음부터 다시 할 수 있어요.\n(혹시 결제창이 열려 있으면 페이앱 상점관리자에서 그 요청을 취소해 주세요)')) {
+      await q(sb.from('fee_items').update({ pay_status: 'cancelled' }).eq('id', up.dataset.unpend).eq('pay_status', 'pending')); route(); }
     if (dl && confirm('이 학생을 이번 교재비 청구에서 뺄까요?')) { await q(sb.from('fee_items').delete().eq('id', dl.dataset.fdel)); route(); }
     if (ev.target.id === 'feedel' && confirm(`'${fee.title}' 교재비를 통째로 지울까요?`)) { await q(sb.from('fees').delete().eq('id', fee.id)); location.hash = `/t/records/${cls.id}/fees`; }
   });
@@ -3510,15 +3571,82 @@ function feeSms(ev, its, fee, B) {
 async function parentFeeCard(childId) {
   const ro = await q(sb.from('roster').select('id').eq('profile_id', childId));
   if (!ro.length) return '';
-  const items = await q(sb.from('fee_items').select('*, fee:fee_id(title, amount, message)').in('roster_id', ro.map(r => r.id)).is('paid_at', null));
+  const items = (await q(sb.from('fee_items').select('*, fee:fee_id(title, amount, message, online_pay)').in('roster_id', ro.map(r => r.id)).is('paid_at', null))).filter(x => !x.fee?.online_pay);
   if (!items.length) return '';
   return `<div class="card" style="border:2px solid var(--bad)"><h2 style="margin-top:0">교재비 안내</h2>${items.map(x => `<div class="flex between" style="padding:8px 0;border-bottom:1px solid var(--line)">
     <span>${esc(x.fee?.title || '')}</span><span><b>${won(x.fee?.amount)}</b> ${badge('미납', 'bad')}</span></div>`).join('')}
     ${items[0].fee?.message ? `<p class="small muted" style="white-space:pre-wrap;margin-bottom:0">${esc(items[0].fee.message.replaceAll('{이름}', '').replaceAll('{항목}', items[0].fee.title).replaceAll('{금액}', won(items[0].fee.amount)))}</p>` : '<p class="small muted" style="margin-bottom:0">입금 후 선생님이 확인하면 사라져요.</p>'}</div>`;
 }
 
+// 💳 교재비 카드 결제 (페이앱) — 학생·학부모 중 한 명만 결제
+const FEE_TERMS = `<h2>교재 구매 안내</h2>
+  <p class="small"><b>판매자</b> 송지희 국어 · 대표 송지희 · 사업자등록번호 283-45-01212<br><b>문의</b> <a href="https://pf.kakao.com/_nxmnCn/chat" target="_blank" rel="noopener">카카오톡 채널 ‘송지희 국어’</a></p>
+  <p class="small"><b>수령</b> 결제한 교재는 수업 시간에 현장에서 직접 나누어 드려요. 학생 한 명당 한 번만 결제할 수 있고, 학생과 학부모가 중복으로 결제할 수 없어요.</p>
+  <p class="small"><b>취소·환불</b> 교재를 받기 전에는 전액 환불해 드립니다. 교재는 열람만으로 내용 복제가 가능하므로 수령 후에는 단순 변심에 의한 환불이 불가합니다. 단, 파손·인쇄 오류 교재는 교환 또는 환불해 드립니다. 환불은 카카오톡 채널로 문의해 주세요.</p>
+  <p class="small"><b>개인정보</b> 학생 이름, 결제자 휴대전화 번호, 결제 기록을 결제 확인·수령 안내·환불 처리에만 써요. 관련 법령에 따라 결제·공급 기록은 5년, 분쟁 처리 기록은 3년 보관 후 파기해요. 결제 처리는 페이앱(PayApp)이 맡아요.</p>
+  <div class="flex wrap" style="margin-top:10px"><button class="btn" data-close>닫기</button></div>`;
+async function feePayCard(profileId, who) {
+  const ro = await q(sb.from('roster').select('id').eq('profile_id', profileId));
+  if (!ro.length) return '';
+  const all = await q(sb.from('fee_items').select('id, paid_at, pay_status, pay_role, payer_id, payer_name, fee:fee_id(title, amount, online_pay)').in('roster_id', ro.map(r => r.id)));
+  const wk = Date.now() - 5 * 864e5;
+  const items = all.filter(x => x.fee?.online_pay && (!x.paid_at || new Date(x.paid_at).getTime() >= wk));
+  if (!items.length) return '';
+  const row = x => {
+    const mine = x.payer_id === uid();
+    if (x.paid_at || x.pay_status === 'paid') return `<div class="feerow"><span><b>${esc(x.fee.title)}</b> · ${won(x.fee.amount)}</span><span>${badge(`결제 완료 ✓ (${x.pay_role === 'parent' ? '학부모' : x.pay_role === 'student' ? '학생' : '현장'})`, 'ok')}</span></div>`;
+    if (x.pay_status === 'pending' && !mine) return `<div class="feerow"><span><b>${esc(x.fee.title)}</b> · ${won(x.fee.amount)}</span><span>${badge(`${x.pay_role === 'parent' ? '학부모님' : '학생'}이 결제 중`, 'warn')}</span></div>
+      <p class="small muted" style="margin:4px 0 0">중복 결제를 막기 위해 다른 사람은 결제할 수 없어요.</p>`;
+    return `<div class="feerow"><span><b>${esc(x.fee.title)}</b> · ${won(x.fee.amount)}${x.pay_status === 'pending' ? ` ${badge('결제 진행 중', 'warn')}` : ''}</span>
+      <button class="btn primary" data-feepay="${x.id}">💳 ${x.pay_status === 'pending' ? '결제창 다시 열기' : '카드로 결제하기'}</button></div>`;
+  };
+  const open = items.some(x => !x.paid_at && x.pay_status !== 'paid');
+  return `<div class="card" style="${open ? 'border:2px solid var(--primary)' : ''}"><h2 style="margin-top:0">📚 교재비</h2>${items.map(row).join('')}
+    ${open ? `<label class="inline small" style="margin:10px 0 0"><input type="checkbox" data-feeagree> <a href="#" data-feeterms>판매·환불 안내와 개인정보 처리</a>를 확인했어요</label>
+      <p class="small muted" style="margin:6px 0 0">${who === 'parent' ? '자녀' : '학부모님'}와 둘 중 한 명만 결제하면 돼요. 교재는 수업 시간에 받아요.</p>` : ''}</div>`;
+}
+function wireFeePay(root) {
+  root.addEventListener('click', async e => {
+    if (e.target.closest('[data-feeterms]')) { e.preventDefault(); modal(FEE_TERMS); return; }
+    const b = e.target.closest('[data-feepay]'); if (!b) return;
+    if (!root.querySelector('[data-feeagree]')?.checked) return toast('판매·환불 안내를 확인하고 체크해 주세요', 'err');
+    const go = async phone => {
+      busy(b, true, '결제창 여는 중…');
+      const { data, error } = await sb.functions.invoke('bookpay', { body: { action: 'start', item_id: b.dataset.feepay, ...(phone ? { phone } : {}) } });
+      busy(b, false);
+      let msg = data?.error;
+      if (error && !msg) { try { msg = (await error.context?.json())?.error; } catch (_) {} }
+      if (msg === 'NEED_PHONE') {
+        const m = modal(`<h2>휴대전화 번호</h2><p class="small muted" style="margin-top:0">결제 확인 문자를 받을 번호를 적어 주세요.</p><input id="fph" inputmode="tel" placeholder="01012345678">
+          <div class="flex wrap" style="margin-top:10px"><button class="btn primary" id="fphok">결제하기</button><button class="btn" data-close>닫기</button></div>`);
+        m.querySelector('#fphok').onclick = () => { const v = m.querySelector('#fph').value.replace(/[^0-9]/g, ''); if (!/^01\d{8,9}$/.test(v)) return toast('번호를 확인해 주세요', 'err'); m.remove(); go(v); };
+        return;
+      }
+      if (msg || !data?.payUrl) { toast(msg || '결제창을 열지 못했어요. 잠시 뒤 다시 해 주세요.', 'err'); return route(); }
+      location.href = data.payUrl;
+    };
+    go();
+  });
+}
+async function parentFeeHint() {
+  if (!state.kids?.length) return '';
+  const ro = await q(sb.from('roster').select('id, profile_id').in('profile_id', state.kids.map(k => k.id)));
+  if (!ro.length) return '';
+  const its = await q(sb.from('fee_items').select('roster_id, paid_at, pay_status, fee:fee_id(online_pay)').in('roster_id', ro.map(r => r.id)).is('paid_at', null));
+  const kidIds = [...new Set(its.filter(x => x.fee?.online_pay && x.pay_status !== 'paid').map(x => ro.find(r => r.id === x.roster_id)?.profile_id).filter(Boolean))];
+  return kidIds.map(id => { const k = state.kids.find(x => x.id === id); return k ? `<a class="card" href="#/child/${k.id}" style="display:flex;align-items:center;gap:12px;color:inherit;border:2px solid var(--primary)"><span style="font-size:24px">📚</span><div style="flex:1"><b>${esc(k.full_name)} 교재비 결제</b><br><span class="small muted">눌러서 카드로 결제할 수 있어요</span></div><b style="color:var(--primary)">→</b></a>` : ''; }).join('');
+}
+async function feeDone() {
+  const main = layout('/');
+  main.innerHTML = `<div class="card center" style="padding:30px 18px"><div style="font-size:40px">💳</div><h2>결제 창을 닫았어요</h2>
+    <p class="muted">결제를 마쳤다면 1~2분 안에 '결제 완료'로 바뀌어요.<br>아직 결제 중으로 보이면 잠시 뒤 새로고침해 주세요.</p>
+    <a class="btn primary" href="#/">홈으로</a></div>`;
+}
+
 /* ---------- 6) 질문하기 ---------- */
 const Q_ST = { open: ['답변 대기', 'warn'], answered: ['답변 완료 · 확인 안 함', 'blue'], resolved: ['이해했어요 ✓', 'ok'], confused: ['아직 어려워요', 'bad'] };
+// 학생 화면: 새 답변(확인 전)은 진하게, 확인한 건 흐리게
+const Q_ST_S = { open: ['답변 기다리는 중', 'warn'], answered: ['🔔 새 답변 · 확인해 주세요', 'hot'], resolved: ['확인함 ✓', ''], confused: ['아직 어려워요', 'bad'] };
 // 사진을 크게(가로 꽉 차게) 보여 주기 — 선생님이 보면서 답변 쓰기 좋게
 async function photoBig(files) {
   const imgs = (files || []).filter(isImg);
@@ -3549,7 +3677,7 @@ async function sQna(id) {
         <span style="font-size:22px;line-height:1.2">🎓</span><p class="pre" style="margin:0;line-height:1.65;font-weight:600">${S.qna_notice ? esc(S.qna_notice) : '모르는 문제나 지문을 사진으로 찍어 물어보세요. 선생님과 조교 선생님만 볼 수 있어요.'}</p></div>
       <p class="small muted" style="margin:0 0 12px">문제나 지문을 사진으로 찍어 물어보세요. 선생님과 조교 선생님만 볼 수 있어요.</p>
       <button class="btn primary w100" id="qnew" style="padding:13px">＋ 새 질문하기</button></div>
-      <div class="card">${qs.length ? qs.map(x => `<a class="row" href="#/qna/${x.id}"><div class="row-main"><div class="row-title">${esc(x.title || '질문')}</div><div class="row-sub">${fmtDate(x.created_at)}</div></div>${badge(...Q_ST[x.status])}</a>`).join('') : empty('아직 질문이 없어요')}</div>`;
+      <div class="card">${qs.length ? qs.map(x => `<a class="row qrow-${x.status}" href="#/qna/${x.id}"><div class="row-main"><div class="row-title">${esc(x.title || '질문')}</div><div class="row-sub">${fmtDate(x.created_at)}</div></div>${badge(...Q_ST_S[x.status])}</a>`).join('') : empty('아직 질문이 없어요')}</div>`;
     main.querySelector('#qnew').onclick = async () => {
       const r = await photoNoteModal({ title: '새 질문', desc: '문제나 지문 사진과 함께, 어디가 궁금한지 적어 주세요.', notePh: '예: 3번 선지가 왜 틀린지 모르겠어요', needPhoto: false, folder: 'qna' });
       if (!r) return;
@@ -3563,7 +3691,7 @@ async function sQna(id) {
   if (!qq) { main.innerHTML = `<div class="card">${empty('질문을 찾을 수 없어요')}</div>`; return; }
   const msgs = await q(sb.from('question_msgs').select('*').eq('question_id', id).order('created_at'));
   const people = { [uid()]: '나' };
-  main.innerHTML = `<a class="back" href="#/qna">← 질문 목록</a><div class="card"><div class="flex between wrap"><h2 style="margin:0">${esc(qq.title || '질문')}</h2>${badge(...Q_ST[qq.status])}</div>
+  main.innerHTML = `<a class="back" href="#/qna">← 질문 목록</a><div class="card"><div class="flex between wrap"><h2 style="margin:0">${esc(qq.title || '질문')}</h2>${badge(...Q_ST_S[qq.status])}</div>
     ${await qThreadHTML(qq, msgs, people)}
     ${qq.status === 'answered' || qq.status === 'resolved' || qq.status === 'confused' ? `<div class="flex wrap" style="gap:8px;margin-top:14px;justify-content:center">
       <button class="btn ${qq.status === 'resolved' ? 'primary' : ''}" id="qok" style="font-size:16px">이해됐어요 👍</button>
@@ -3619,7 +3747,7 @@ async function tTodo(cid) {
   const tOpen = open.map(g => ({ r: g.r, its: g.items.filter(it => it.kind !== 'hw') })).filter(g => g.its.length);
   sec('retest', '🔁', '재시험 미통과·미응시', tOpen.map(g => person(g.r, g.its.map(it => `${REC.md(it.day.day)} ${it.todo}`).join(', '))),
     { title: '🔁 재시험 안내', body: '아직 통과 못 한 테스트가 있어요. 홈 화면에서 확인하고 재시험을 봐 주세요!', url: './' });
-  const tests = d.vtests.filter(t => (!t.class_id || t.class_id === cls.id) && new Date(t.open_at) <= Date.now() && Date.now() - new Date(t.open_at) < 21 * 864e5);
+  const tests = d.vtests.filter(t => !t.no_result && (!t.class_id || t.class_id === cls.id) && new Date(t.open_at) <= Date.now() && Date.now() - new Date(t.open_at) < 21 * 864e5);
   tests.slice().reverse().forEach(t => {
     const miss = studs.filter(s => isTarget(t, s) && !(d.voc[key(s.id, t.id)] && tRaw(t, d.voc[key(s.id, t.id)]) != null));
     if (!miss.length) return;
