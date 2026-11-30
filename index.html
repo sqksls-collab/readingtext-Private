@@ -3579,12 +3579,13 @@ async function parentFeeCard(childId) {
 }
 
 // 💳 교재비 카드 결제 (페이앱) — 학생·학부모 중 한 명만 결제
-const FEE_TERMS = `<h2>교재 구매 안내</h2>
-  <p class="small"><b>판매자</b> 송지희 국어 · 대표 송지희 · 사업자등록번호 283-45-01212<br><b>문의</b> <a href="https://pf.kakao.com/_nxmnCn/chat" target="_blank" rel="noopener">카카오톡 채널 ‘송지희 국어’</a></p>
-  <p class="small"><b>수령</b> 결제한 교재는 수업 시간에 현장에서 직접 나누어 드려요. 학생 한 명당 한 번만 결제할 수 있고, 학생과 학부모가 중복으로 결제할 수 없어요.</p>
-  <p class="small"><b>취소·환불</b> 교재를 받기 전에는 전액 환불해 드립니다. 교재는 열람만으로 내용 복제가 가능하므로 수령 후에는 단순 변심에 의한 환불이 불가합니다. 단, 파손·인쇄 오류 교재는 교환 또는 환불해 드립니다. 환불은 카카오톡 채널로 문의해 주세요.</p>
-  <p class="small"><b>개인정보</b> 학생 이름, 결제자 휴대전화 번호, 결제 기록을 결제 확인·수령 안내·환불 처리에만 써요. 관련 법령에 따라 결제·공급 기록은 5년, 분쟁 처리 기록은 3년 보관 후 파기해요. 결제 처리는 페이앱(PayApp)이 맡아요.</p>
-  <div class="flex wrap" style="margin-top:10px"><button class="btn" data-close>닫기</button></div>`;
+// 판매·환불 안내: 선생님 설정(app_settings.fee_terms)에서 읽어요 — 한 줄에 '제목 내용'
+async function feeTermsModal() {
+  let t = '';
+  try { t = (await q(sb.from('app_settings').select('value').eq('key', 'fee_terms').maybeSingle()))?.value || ''; } catch (_) {}
+  const lines = String(t).split('\n').map(l => l.trim()).filter(Boolean).map(l => { const k = l.match(/^(\S+)\s+(.*)$/); return `<p class="small">${k ? `<b>${esc(k[1])}</b> ${esc(k[2])}` : esc(l)}</p>`; });
+  modal(`<h2>교재 구매 안내</h2>${lines.join('') || '<p class="small muted">안내 문구가 아직 없습니다.</p>'}<div class="flex wrap" style="margin-top:10px"><button class="btn" data-close>닫기</button></div>`);
+}
 async function feePayCard(profileId, who) {
   const ro = await q(sb.from('roster').select('id').eq('profile_id', profileId));
   if (!ro.length) return '';
@@ -3596,23 +3597,24 @@ async function feePayCard(profileId, who) {
     const mine = x.payer_id === uid();
     if (x.paid_at || x.pay_status === 'paid') return `<div class="feerow"><span><b>${esc(x.fee.title)}</b> · ${won(x.fee.amount)}</span><span>${badge(`결제 완료 ✓ (${x.pay_role === 'parent' ? '학부모' : x.pay_role === 'student' ? '학생' : '현장'})`, 'ok')}</span></div>`;
     if (x.pay_status === 'pending' && !mine) return `<div class="feerow"><span><b>${esc(x.fee.title)}</b> · ${won(x.fee.amount)}</span><span>${badge(`${x.pay_role === 'parent' ? '학부모님' : '학생'}이 결제 중`, 'warn')}</span></div>
-      <p class="small muted" style="margin:4px 0 0">중복 결제를 막기 위해 다른 사람은 결제할 수 없어요.</p>`;
+      <p class="small muted" style="margin:4px 0 0">중복 결제를 막기 위해 다른 분은 결제할 수 없습니다.</p>`;
     return `<div class="feerow"><span><b>${esc(x.fee.title)}</b> · ${won(x.fee.amount)}${x.pay_status === 'pending' ? ` ${badge('결제 진행 중', 'warn')}` : ''}</span>
-      <button class="btn primary" data-feepay="${x.id}">💳 ${x.pay_status === 'pending' ? '결제창 다시 열기' : '카드로 결제하기'}</button></div>`;
+      <button class="btn primary" data-feepay="${x.id}">💳 ${x.pay_status === 'pending' ? '결제창 다시 열기' : '결제하기'}</button></div>`;
   };
   const open = items.some(x => !x.paid_at && x.pay_status !== 'paid');
   return `<div class="card" style="${open ? 'border:2px solid var(--primary)' : ''}"><h2 style="margin-top:0">📚 교재비</h2>${items.map(row).join('')}
     ${open ? `<label class="inline small" style="margin:10px 0 0"><input type="checkbox" data-feeagree> <a href="#" data-feeterms>판매·환불 안내와 개인정보 처리</a>를 확인했어요</label>
-      <p class="small muted" style="margin:6px 0 0">${who === 'parent' ? '자녀' : '학부모님'}와 둘 중 한 명만 결제하면 돼요. 교재는 수업 시간에 받아요.</p>` : ''}</div>`;
+      <p class="small muted" style="margin:6px 0 0">학부모님과 학생 중 한 명만 결제하면 됩니다. 교재는 수업 시간에 나누어 드립니다.</p>` : ''}</div>`;
 }
 function wireFeePay(root) {
   root.addEventListener('click', async e => {
-    if (e.target.closest('[data-feeterms]')) { e.preventDefault(); modal(FEE_TERMS); return; }
+    if (e.target.closest('[data-feeterms]')) { e.preventDefault(); feeTermsModal(); return; }
     const b = e.target.closest('[data-feepay]'); if (!b) return;
     if (!root.querySelector('[data-feeagree]')?.checked) return toast('판매·환불 안내를 확인하고 체크해 주세요', 'err');
+    let method = null;
     const go = async phone => {
       busy(b, true, '결제창 여는 중…');
-      const { data, error } = await sb.functions.invoke('bookpay', { body: { action: 'start', item_id: b.dataset.feepay, ...(phone ? { phone } : {}) } });
+      const { data, error } = await sb.functions.invoke('bookpay', { body: { action: 'start', item_id: b.dataset.feepay, ...(method ? { method } : {}), ...(phone ? { phone } : {}) } });
       busy(b, false);
       let msg = data?.error;
       if (error && !msg) { try { msg = (await error.context?.json())?.error; } catch (_) {} }
@@ -3625,7 +3627,14 @@ function wireFeePay(root) {
       if (msg || !data?.payUrl) { toast(msg || '결제창을 열지 못했어요. 잠시 뒤 다시 해 주세요.', 'err'); return route(); }
       location.href = data.payUrl;
     };
-    go();
+    // 이미 결제창을 열어 둔 경우엔 그 결제창을 다시 열고, 처음이면 결제수단부터 골라요
+    if (b.textContent.includes('다시 열기')) return go();
+    const m = modal(`<h2>결제 방법을 골라 주세요</h2>
+      <div class="grid" style="grid-template-columns:1fr 1fr;gap:10px;margin:14px 0">
+        <button class="btn primary" data-pm="card" style="padding:18px 8px;font-size:16px">💳<br>카드</button>
+        <button class="btn primary" data-pm="rbank" style="padding:18px 8px;font-size:16px">🏦<br>계좌이체</button></div>
+      <div class="flex wrap" style="margin-top:10px"><button class="btn" data-close>닫기</button></div>`);
+    m.addEventListener('click', ev => { const x = ev.target.closest('[data-pm]'); if (!x) return; method = x.dataset.pm; m.remove(); go(); });
   });
 }
 async function parentFeeHint() {
