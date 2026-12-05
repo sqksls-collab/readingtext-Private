@@ -1371,7 +1371,7 @@ async function sQuiz(dayId, slot) {
       <div class="quiz-wm" aria-hidden="true">${wm}</div>
       <div class="quiz-top"><b>${esc(data.title)}</b><span><span id="qa">0</span>/${qs.length} · <b id="qt"></b></span><div class="bar"><i id="qb" style="width:100%"></i></div></div>
       ${data.resumed ? '<p class="small" style="color:var(--bad)">하던 시험을 이어서 봐요. 시간은 그대로 흘러가요.</p>' : ''}
-      ${qs.map(([si, text], i) => `<div class="card quiz-q" data-q="${i}"><p style="margin-top:0"><b>${i + 1}.</b> ${esc(text)}</p>
+      ${qs.map(([si, text], i) => `<div class="card quiz-q" data-q="${i}"><p style="margin-top:0;white-space:pre-line"><b>${i + 1}.</b> ${esc(text)}</p>
         <div class="quiz-opts">${(secs[si] || []).map(o => `<button type="button" data-o="${esc(o)}">${esc(o)}</button>`).join('')}</div></div>`).join('')}
       <button class="btn primary w100" id="qsub" style="padding:14px;margin-bottom:90px">제출하기</button>
       <div class="quiz-float" id="qf">⏱️ <b id="qft"></b> · <span id="qfa">0</span>/${qs.length}</div></div>`;
@@ -1495,7 +1495,7 @@ async function tVocabList() {
   const d = await loadTeacherData();
   const cats = [...new Set(d.vtests.map(t => t.category || '테스트'))];
   let fcat = sessionStorage.getItem('vcatList') || '';
-  main.innerHTML = `<h1 class="page">테스트</h1>
+  main.innerHTML = `<div class="flex between wrap"><h1 class="page">테스트</h1><a class="btn sm" href="#/t/quizzes">📝 앱 재시험 만들기·관리</a></div>
     <div class="card"><details ${d.vtests.length ? '' : 'open'}><summary style="font-size:16px;font-weight:700">＋ 테스트 올리기</summary>
       <form id="f" style="margin-top:16px">${vocabForm({}, d.videos, cats)}<button class="btn primary">올리기</button></form>
       <p class="muted small" style="margin-bottom:0">매주 종류를 바꿔서 올려도 돼요. 공개 시작을 미래로 정하면 그때 학생들에게 자동으로 보여요.</p></details></div>
@@ -1788,6 +1788,15 @@ async function sendPushModal(list, msg = {}, opts = {}) {
   };
 }
 // 예약된 알림 (대시보드)
+// 🏦 대시보드 맨 위: 입금 확인 대기
+async function feeWaitCard(box) {
+  if (!box) return;
+  const rows = await q(sb.from('fee_items').select('id, payer_name, pay_role, pay_started_at, fee:fee_id(title, amount, class_id), roster:roster_id(name)').eq('pay_status', 'bank_wait').is('paid_at', null)).catch(() => []);
+  if (!rows.length) { box.innerHTML = ''; return; }
+  box.innerHTML = `<div class="card" style="border:2px solid var(--bad)"><h2 style="margin-top:0">🏦 입금 확인 대기 ${badge(rows.length + '건', 'bad')}</h2>
+    ${rows.map(x => `<a class="row" href="#/t/records/${x.fee?.class_id}/fees"><div class="row-main"><div class="row-title">${esc(x.roster?.name || '')} · ${esc(x.fee?.title || '')} ${won(x.fee?.amount)}</div>
+      <div class="row-sub">${x.pay_role === 'parent' ? '학부모' : '학생'} ${esc(x.payer_name || '')} · ${fmtDate(x.pay_started_at)} · 통장 확인 후 '✓ 냄'</div></div><b style="color:var(--primary)">→</b></a>`).join('')}</div>`;
+}
 async function schedCard(box) {
   if (!box) return;
   const rows = await q(sb.from('scheduled_pushes').select('*').in('status', ['pending', 'sending']).order('send_at')).catch(() => []);
@@ -1917,6 +1926,7 @@ async function teacherRoute([a, b, c, d, e, f]) {
   if (b === 'records') return tRecords(c, d, e, f);
   if (b === 'qna') return tQna(c);
   if (b === 'todo') return tTodo(c);
+  if (b === 'quizzes') return c ? tQuizEdit(c) : tQuizList();
   if (b === 'preview') return tPreview(c, d);
   if (pages[b]) return pages[b](c);
   location.hash = '/t';
@@ -2008,7 +2018,7 @@ async function tDash() {
     const sb_ = (act, ...args) => stat(...args).replace('class="card stat"', `class="card stat statbtn" data-act="${act}" title="눌러서 자세히 보기"`);
     main.innerHTML = `<div id="pushbar"></div><div class="flex between wrap"><div class="hello" style="margin:0"><img src="icons/emblem.png" alt=""><h1 class="page" style="margin:0">대시보드</h1></div>
         <select id="cls" style="width:auto;margin-bottom:18px">${classOptions(cls, '전체 반')}</select></div>
-      <div id="blWait"></div><div id="schedBox"></div>
+      <div id="feeWait"></div><div id="blWait"></div><div id="schedBox"></div>
       <a class="card" href="#/t/todo" style="display:flex;align-items:center;gap:12px;color:inherit"><span style="font-size:26px">📋</span><div style="flex:1"><b>미흡 현황</b><br><span class="small muted">반별로 숙제·재시험·점수 미입력 학생을 한눈에 보고 골라서 알림 보내기</span></div><b style="color:var(--primary)">보기 →</b></a>
       <div class="grid stats">
         ${sb_('stPending', pending.length + '명', '승인 대기', pending.length ? `<div class="flex" style="margin-top:8px"><button class="btn sm primary" data-act="approveAll">전체 승인</button><a class="btn sm" href="#/t/students">보기</a></div>` : '')}
@@ -2031,7 +2041,7 @@ async function tDash() {
         <div style="margin-top:12px">${matrix(studs, vts.map(t => ({ ...t, title: shortTitle(t.title, vcat ? t.category : '') })), (s, t) => cellVo(d, s, t), 'missVo')}</div></div>`;
     document.getElementById('cls').onchange = e => { cls = e.target.value; sessionStorage.setItem('dashClass', cls); draw(); };
     document.getElementById('vcat').onchange = e => { vcat = e.target.value; sessionStorage.setItem('dashCat', vcat); draw(); };
-    blWaitCard(main.querySelector('#blWait')); schedCard(main.querySelector('#schedBox'));
+    blWaitCard(main.querySelector('#blWait')); schedCard(main.querySelector('#schedBox')); feeWaitCard(main.querySelector('#feeWait'));
     main.onclick = async e => {
       const b = e.target.closest('[data-act]'); if (!b) return;
       const act = b.dataset.act, id = b.dataset.id;
@@ -2529,13 +2539,24 @@ const REC = (() => {
     val = num(val);
     if (!mode) return null;
     if (flag === '면제') return 'exempt';
-    if (mode === 'record') return val == null ? null : 'record';
+    if (mode === 'record' || mode === 'recwrong') return val == null ? null : 'record';
     if (val == null || flag === '결석') return 'absent';
     if (mode === 'take') return 'pass';
     if (mode === 'score') return val < cut ? 'fail' : 'pass';
     return Math.abs(val) >= cut ? 'fail' : 'pass';
   }
   const wrongTxt = v => { v = Math.abs(num(v)); return v === 0 ? '0' : `-${v}`; };
+  // 영역표 "1-2 화작, 3 문법, 5-6 독서" → {1:'화작',2:'화작',...}
+  function areaMap(text) {
+    const m = {};
+    String(text || '').split(/[,\n/]+/).forEach(part => { const x = part.trim().match(/^(\d+)\s*(?:[-~]\s*(\d+))?\s*번?\s*(.+)$/); if (!x) return;
+      for (let i = +x[1]; i <= +(x[2] || x[1]); i++) m[i] = x[3].trim(); });
+    return m;
+  }
+  function wrongAreas(day, rec, t) {
+    const nums = rec?.[t + '_wrong'] || [], map = areaMap(day[t + '_areas']);
+    return [...new Set(nums.map(n => map[n]).filter(Boolean))];
+  }
   // 한 사람의 한 수업일 항목들
   function items(day, rec, S) {
     const out = [], hwCut = +S.hw_cut || 70, defCut = +S.default_cut || 4;
@@ -2563,10 +2584,11 @@ const REC = (() => {
       const val = rec[t], flag = rec[t + '_flag'], done = rec[t + '_done'];
       const j = testJudge(mode, cut, val, flag);
       if (!j || j === 'exempt') continue;
-      const label = `${name} 테스트`, sc = mode === 'score' || mode === 'record';
+      const label = /테스트|시험|모의고사|모고/.test(name) ? name : `${name} 테스트`, sc = mode === 'score' || mode === 'record';
       let text, short;
       if (j === 'pass') { text = mode === 'take' ? '응시' : sc ? `${+val}점 통과` : `통과(${wrongTxt(val)})`; short = sc ? `통과(${+val}점)` : `통과(${wrongTxt(val)})`; }
-      else if (j === 'record') { text = `${+val}점`; short = `${+val}점`; }
+      else if (j === 'record') { const w = mode === 'recwrong'; const ar = wrongAreas(day, rec, t);
+        text = w ? `${wrongTxt(val)}${ar.length ? ` (오답 영역: ${ar.join(', ')})` : ''}` : `${+val}점`; short = w ? wrongTxt(val) : `${+val}점`; }
       else if (j === 'fail') { text = `${sc ? `${+val}점 불통과` : `불통과(${wrongTxt(val)})`} → ${done ? '재시험 통과' : '재시험 필요'}`; short = sc ? `불통과(${+val}점)` : `불통과(${wrongTxt(val)})`; }
       else { text = `미응시 → ${done ? '응시 후 통과' : '응시 필요'}`; short = '미응시'; }
       out.push({ key: t, kind: 'test', name, j, bad: j === 'fail' || j === 'absent', done: done || null, line: `· ${label}: ${text}`,
@@ -2645,14 +2667,14 @@ const REC = (() => {
     return [...new Set(out)];
   }
   const statusFromRate = (rate, cut) => rate == null ? null : rate === 0 ? '미제출' : rate >= 100 ? '완벽' : rate < cut ? '미흡' : '제출';
-  return { parseItems, statusFromRate, hwJudge, testJudge, items, weekly, monthly, open, md };
+  return { parseItems, statusFromRate, hwJudge, testJudge, items, weekly, monthly, open, md, areaMap };
 })();
 
 /* =====================================================================
    수업 기록 (구글 시트 대체) – 명단 · 수업일 · 블랙리스트 · 주간/월간 문자
    ===================================================================== */
 const todayISO = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
-const MODES = [['wrong', '틀린 개수'], ['score', '점수'], ['take', '응시만'], ['record', '기록만(판정 없음)']];
+const MODES = [['wrong', '틀린 개수'], ['score', '점수'], ['take', '응시만'], ['record', '기록만(판정 없음)'], ['recwrong', '틀린 개수 기록(판정 없음)']];
 const J_CLS = { ok: 'ok', perfect: 'ok', pass: 'ok', record: 'blue', poor: 'warn', wrong: 'warn', missing: 'bad', fail: 'bad', absent: 'bad' };
 // 수업이 끝난 걸로 보는 시각 = 시작 + 3시간 30분 (그 전엔 그날 결과·다음 주 숙제를 학생에게 안 보여 줘요)
 const startOf = cls => (cls?.start_time || '').slice(0, 5);
@@ -2858,7 +2880,7 @@ function recDay(main, head, cls, B, dayId) {
   const hwOpts = (v, auto) => (auto && !v ? `<option value="" selected>${auto} (자동)</option>` : '<option value=""></option>') +
     ['제출', '미제출', '미흡', '완벽', '잘못 제출', '결석'].map(o => `<option ${o === v ? 'selected' : ''}>${o}</option>`).join('');
   const flagOpts = v => [['', ''], ['면제', '면제'], ['결석', '결석']].map(([o, l]) => `<option value="${o}" ${o === (v || '') ? 'selected' : ''}>${l || '-'}</option>`).join('');
-  const tHint = t => { const m = d[t + '_mode'], c = d[t + '_cut']; return m === 'wrong' ? `${c ?? B.S.default_cut}개 이상 틀리면 불통과` : m === 'score' ? `${c}점 미만 불통과` : m === 'take' ? '응시하면 통과' : '점수만 기록'; };
+  const tHint = t => { const m = d[t + '_mode'], c = d[t + '_cut']; return m === 'wrong' ? `${c ?? B.S.default_cut}개 이상 틀리면 불통과` : m === 'score' ? `${c}점 미만 불통과` : m === 'take' ? '응시하면 통과' : m === 'recwrong' ? `틀린 개수만 기록 (통과·불통과 없음)${d[t + '_areas'] ? ' · 틀린 번호를 적으면 문자에 오답 영역이 나가요' : ''}` : '점수만 기록'; };
   const judgeCell = r => { const its = REC.items(d, B.eff(d, r), B.S);
     return its.length ? its.map(x => badge(esc(x.short) + (x.bad && x.done ? ' ✓' : ''), x.bad && x.done ? 'ok' : J_CLS[x.j] || '')).join(' ') : '<span class="na">-</span>'; };
   const photoCell = (r, k) => { if (!d[k + '_asg']) return ''; const sb_ = B.sub(d, k, r), n = sb_ ? subFiles(sb_).length : 0, need = d[k + '_photos'];
@@ -2869,7 +2891,7 @@ function recDay(main, head, cls, B, dayId) {
   const rowHTML = r => { const x = B.rm[d.id + '|' + r.id] || {};
     return `<tr data-r="${r.id}"><td class="sticky"><b>${esc(r.name)}</b>${r.mode === '인강' ? ' <span class="small muted">인강</span>' : ''}${r.status !== '재원' ? ' ' + badge(r.status) : ''}</td>
       ${d.hw1 ? hwCols(r, x, 'hw1') : ''}${hasHw2 ? hwCols(r, x, 'hw2') : ''}
-      ${T.map(t => `<td><input data-k="${t}" type="number" step="any" style="width:70px" value="${x[t] ?? ''}"><select data-k="${t}_flag" style="margin-left:4px">${flagOpts(x[t + '_flag'])}</select></td>
+      ${T.map(t => `<td><input data-k="${t}" type="number" step="any" style="width:70px" value="${x[t] ?? ''}"><select data-k="${t}_flag" style="margin-left:4px">${flagOpts(x[t + '_flag'])}</select>${d[t + '_areas'] ? `<div style="margin-top:4px"><input data-k="${t}_wrong" placeholder="틀린 번호 (예: 3 7 8)" style="width:150px" value="${(x[t + '_wrong'] || []).join(' ')}"></div>` : ''}</td>
         <td><input data-k="${t}_done" type="date" style="width:130px" value="${x[t + '_done'] || ''}"></td>`).join('')}
       <td style="text-align:left;white-space:normal;min-width:150px" data-j>${judgeCell(r)}</td>
       <td><input data-k="memo" style="width:180px" value="${esc(x.memo || '')}"></td>
@@ -2907,12 +2929,12 @@ function recDay(main, head, cls, B, dayId) {
         ${hwBlock('hw1', '숙제①')}${hwBlock('hw2', '숙제② (선택)')}
         <div class="full" style="border-top:1px solid var(--line);padding-top:12px;margin-top:4px"><b>테스트</b></div>
         ${field('t1_name', '테스트1 이름', d.t1_name, 'placeholder="예: 7회 어휘"')}${modeSel('t1')}
-        ${field('t1_cut', '테스트1 기준 (틀린 개수면 이 개수 이상 불통과 / 점수면 이 점수 미만 불통과)', d.t1_cut, 'type="number" step="any"')}<span></span>
+        ${field('t1_cut', '테스트1 기준 (틀린 개수면 이 개수 이상 불통과 / 점수면 이 점수 미만 불통과)', d.t1_cut, 'type="number" step="any"')}${field('t1_areas', '테스트1 문항 영역 (선택 · 예: 1-2 화작, 3-4 문법, 5-6 독서, 7-10 문학)', d.t1_areas)}
         ${field('t2_name', '테스트2 이름 (선택)', d.t2_name)}${modeSel('t2')}
-        ${field('t2_cut', '테스트2 기준', d.t2_cut, 'type="number" step="any"')}<span></span>
+        ${field('t2_cut', '테스트2 기준', d.t2_cut, 'type="number" step="any"')}${field('t2_areas', '테스트2 문항 영역 (선택)', d.t2_areas)}
         <label>테스트1 결과 가져오기 <span class="muted">(테스트 메뉴에서)</span><select name="t1_test" data-cur="${d.t1_test || ''}"><option value="">(직접 입력)</option></select></label>
         <label>테스트2 결과 가져오기<select name="t2_test" data-cur="${d.t2_test || ''}"><option value="">(직접 입력)</option></select></label>
-        <label>테스트1 앱 재시험 <span class="muted">(불통과·미응시 학생이 앱에서 객관식으로)</span><select name="t1_quiz" data-cur="${d.t1_quiz || ''}"><option value="">(없음)</option></select></label>
+        <label>테스트1 앱 재시험 <span class="muted">(불통과·미응시 학생이 앱에서 객관식으로 · <a href="#/t/quizzes/new" target="_blank">＋ 새로 만들기</a>)</span><select name="t1_quiz" data-cur="${d.t1_quiz || ''}"><option value="">(없음)</option></select></label>
         <label>테스트2 앱 재시험<select name="t2_quiz" data-cur="${d.t2_quiz || ''}"><option value="">(없음)</option></select></label>
         <label class="full">공통 안내문 <span class="muted">(주간 문자 맨 아래에 붙어요. 선택)</span><textarea name="notice" style="min-height:90px">${esc(d.notice || '')}</textarea></label>
         <div class="full flex between"><button class="btn primary">설정 저장</button>${isHead() ? '<button type="button" class="btn danger" id="ddel">이 수업일 삭제</button>' : ''}</div>
@@ -2987,7 +3009,7 @@ function recDay(main, head, cls, B, dayId) {
     try {
       const v = k => (f[k] ? f[k].value.trim() : undefined);
       const row = {};
-      ['hw1', 'hw1_sms', 'hw2', 't1_name', 't1_mode', 't2_name', 't2_mode', 'notice', 'label', 'day', 'hw1_unit', 'hw1_items', 'hw2_unit', 'hw2_items'].forEach(k => { if (f[k]) row[k] = v(k) || null; });
+      ['hw1', 'hw1_sms', 'hw2', 't1_name', 't1_mode', 't2_name', 't2_mode', 'notice', 'label', 'day', 'hw1_unit', 'hw1_items', 'hw2_unit', 'hw2_items', 't1_areas', 't2_areas'].forEach(k => { if (f[k]) row[k] = v(k) || null; });
       ['t1_cut', 't2_cut', 'hw1_photos', 'hw2_photos'].forEach(k => { row[k] = v(k) === '' ? null : +v(k); });
       row.hw_due = v('hw_due') ? new Date(v('hw_due')).toISOString() : null;
       row.hw_target = f.hw_target.value; row.video_id = f.video_id.value || null; row.t1_test = f.t1_test.value || null; row.t2_test = f.t2_test.value || null;
@@ -3031,9 +3053,13 @@ function recDay(main, head, cls, B, dayId) {
   const timers = {};
   const collect = tr => { const o = {};
     tr.querySelectorAll('[data-k]').forEach(el => { const k = el.dataset.k; let val = el.value.trim();
-      if (['rate', 'hw2_rate', 't1', 't2'].includes(k)) val = val === '' ? null : +val; else val = val || null;
+      if (['rate', 'hw2_rate', 't1', 't2'].includes(k)) val = val === '' ? null : +val;
+      else if (k === 't1_wrong' || k === 't2_wrong') val = val ? [...new Set((val.match(/\d+/g) || []).map(Number))].sort((a, b) => a - b) : null;
+      else val = val || null;
       if ((k === 'rate' || k === 'hw2_rate') && val != null) val = Math.max(0, Math.min(100, val));
       o[k] = val; });
+    // 틀린 번호를 적으면 틀린 개수(-n)도 자동으로
+    for (const t of ['t1', 't2']) if (Array.isArray(o[t + '_wrong'])) { o[t] = -o[t + '_wrong'].length; const inp = tr.querySelector(`[data-k="${t}"]`); if (inp) inp.value = o[t]; }
     return o; };
   const save = async tr => {
     const rid = tr.dataset.r, o = collect(tr), cur = B.rm[d.id + '|' + rid];
@@ -3598,7 +3624,7 @@ async function feePayCard(profileId, who) {
     const mine = x.payer_id === uid();
     if (x.paid_at || x.pay_status === 'paid') return `<div class="feerow"><span><b>${esc(x.fee.title)}</b> · ${won(x.fee.amount)}</span><span>${badge(`결제 완료 ✓ (${x.pay_role === 'parent' ? '학부모' : x.pay_role === 'student' ? '학생' : '현장'})`, 'ok')}</span></div>`;
     if (x.pay_status === 'bank_wait') return `<div class="feerow"><span><b>${esc(x.fee.title)}</b> · ${won(x.fee.amount)}</span><span>${badge(`입금 확인 중 (${x.pay_role === 'parent' ? '학부모' : '학생'})`, 'warn')}</span></div>
-      <p class="small muted" style="margin:4px 0 0">선생님이 입금을 확인하면 '결제 완료'로 바뀝니다.${mine ? ' <a href="#" data-feebank="' + x.id + '">계좌 다시 보기</a>' : ''}</p>`;
+      <p class="small muted" style="margin:4px 0 0">입금이 확인되면 '결제 완료'로 바뀝니다.${mine ? ' <a href="#" data-feebank="' + x.id + '">계좌 다시 보기</a>' : ''}</p>`;
     if (x.pay_status === 'pending' && !mine) return `<div class="feerow"><span><b>${esc(x.fee.title)}</b> · ${won(x.fee.amount)}</span><span>${badge(`${x.pay_role === 'parent' ? '학부모님' : '학생'}이 결제 중`, 'warn')}</span></div>
       <p class="small muted" style="margin:4px 0 0">중복 결제를 막기 위해 다른 분은 결제할 수 없습니다.</p>`;
     return `<div class="feerow"><span><b>${esc(x.fee.title)}</b> · ${won(x.fee.amount)}${x.pay_status === 'pending' ? ` ${badge('결제 진행 중', 'warn')}` : ''}</span>
@@ -3663,7 +3689,7 @@ async function feeBankModal(itemId, already) {
     busy(btn, false);
     let msg = data?.error; if (error && !msg) { try { msg = (await error.context?.json())?.error; } catch (_) {} }
     if (msg || !data?.ok) return toast(msg || '잠시 뒤 다시 해 주세요', 'err');
-    m.remove(); toast('입금 확인을 요청했습니다. 선생님이 확인하면 결제 완료로 바뀝니다.'); route();
+    m.remove(); toast('입금 확인을 요청했습니다. 입금이 확인되면 결제 완료로 바뀝니다.'); route();
   });
 }
 async function parentFeeHint() {
@@ -3828,6 +3854,124 @@ async function tPreview(cid, sid) {
       ${tv.length ? `<div class="card"><h2>이번 주 테스트</h2>${testGroups(tv, t => vocabRow(t, null))}</div>` : ''}</div>`;
   state.myBook = null;
   main.querySelector('#pvs').onchange = e => { location.hash = `/t/preview/${cls.id}/${e.target.value}`; };
+}
+
+// 📝 앱 재시험 직접 만들기 — 문제를 붙여 넣으면 O/X·객관식 재시험이 만들어져요
+const CIRC = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩'];
+const QUIZ_HELP = `1. 문장이 맞으면 O, 틀리면 X
+정답: O
+
+2. 다음 중 높임 표현이 바른 것은?
+① 선생님께서 오셨다
+② 할머니가 밥을 먹는다
+③ 동생께서 오신다
+④ 아버지가 주무신다
+정답: ①`;
+function parseQuiz(text) {
+  const blocks = [], errs = [];
+  let cur = null;
+  String(text).replace(/\r/g, '').split('\n').forEach(line => {
+    const m = line.match(/^\s*(\d{1,3})\s*[.)]\s*(.*)$/);
+    if (m && !/^\s*정답/.test(line)) { cur = { no: +m[1], lines: m[2] ? [m[2]] : [] }; blocks.push(cur); }
+    else if (cur) cur.lines.push(line);
+  });
+  const sections = [], items = [], answers = [];
+  const secIdx = opts => { const k = JSON.stringify(opts); let i = sections.findIndex(x => JSON.stringify(x) === k); if (i < 0) { sections.push(opts); i = sections.length - 1; } return i; };
+  blocks.forEach((b, n) => {
+    let ans = null; const qLines = [], opts = [];
+    b.lines.forEach(l => {
+      const a = l.match(/^\s*정답\s*[:：]?\s*(.+?)\s*$/); if (a) { ans = a[1]; return; }
+      if (/^\s*[①-⑩]/.test(l)) { l.split(/(?=[①-⑩])/).map(x => x.trim()).filter(Boolean).forEach(x => opts.push(x.replace(/^[①-⑩]\s*/, '').trim())); return; }
+      if (!l.trim()) { if (!opts.length) qLines.push(l); return; }
+      if (opts.length) { opts[opts.length - 1] = (opts[opts.length - 1] + ' ' + l.trim()).trim(); return; }
+      qLines.push(l);
+    });
+    const q = qLines.join('\n').trim(), label = `${n + 1}번(원래 ${b.no}번)`;
+    if (!q) errs.push(`${label}: 문제 내용이 없어요`);
+    if (ans == null) { errs.push(`${label}: '정답:' 줄이 없어요`); return; }
+    if (!opts.length) {
+      const ox = /^[oO○ㅇ]$/.test(ans) ? 'O' : /^[xX×ㅌ]$/.test(ans) ? 'X' : null;
+      if (!ox) { errs.push(`${label}: 보기가 없으면 정답은 O 또는 X여야 해요`); return; }
+      items.push([secIdx(['O', 'X']), q]); answers.push(ox); return;
+    }
+    if (opts.length < 2) { errs.push(`${label}: 보기가 2개 이상이어야 해요`); return; }
+    if (new Set(opts).size !== opts.length) { errs.push(`${label}: 똑같은 보기가 있어요`); return; }
+    let k = CIRC.indexOf(ans.trim()[0]);
+    if (k < 0 && /^\d+$/.test(ans.trim())) k = +ans.trim() - 1;
+    if (k < 0) k = opts.indexOf(ans.trim());
+    if (k < 0 || k >= opts.length) { errs.push(`${label}: 정답 '${ans}'이 보기에 없어요`); return; }
+    items.push([secIdx(opts), q]); answers.push(opts[k]);
+  });
+  if (!blocks.length) errs.push('문제를 찾지 못했어요. 문제 앞에 "1." 처럼 번호를 붙여 주세요.');
+  return { questions: { sections, items }, answers, errs };
+}
+function quizToText(qz, answers) {
+  const secs = qz.questions?.sections || [], its = qz.questions?.items || [];
+  return its.map(([si, t], i) => { const o = secs[si] || [], a = answers?.[i];
+    const isOX = o.length === 2 && o[0] === 'O' && o[1] === 'X';
+    return `${i + 1}. ${t}\n${isOX ? '' : o.map((x, j) => `${CIRC[j]} ${x}`).join('\n') + '\n'}정답: ${isOX ? a : (CIRC[o.indexOf(a)] || a)}`; }).join('\n\n');
+}
+async function tQuizList() {
+  const main = layout('/t/vocab');
+  main.innerHTML = '<div class="loading"><img src="icons/emblem.png" alt="">불러오는 중…</div>';
+  const [qz, days] = await Promise.all([q(sb.from('quizzes').select('id,title,time_limit,retry_min,questions,created_at').order('created_at', { ascending: false })),
+    q(sb.from('class_days').select('id,day,class_id,t1_quiz,t2_quiz,t1_name,t2_name').or('t1_quiz.not.is.null,t2_quiz.not.is.null'))]);
+  const used = id => days.filter(d => d.t1_quiz === id || d.t2_quiz === id).map(d => `${className(d.class_id)} ${d.day ? REC.md(d.day) : ''}`);
+  main.innerHTML = `<a class="back" href="#/t/vocab">← 테스트</a><div class="flex between wrap"><h1 class="page">📝 앱 재시험</h1><a class="btn primary" href="#/t/quizzes/new">＋ 새 재시험 만들기</a></div>
+    <p class="small muted" style="margin-top:0">만든 재시험은 <b>수업 기록 → 수업일 → 숙제·테스트 설정 → '테스트 앱 재시험'</b>에서 골라 연결해요. 불통과한 학생에게만 재시험 버튼이 떠요.</p>
+    <div class="card">${qz.length ? qz.map(x => { const u = used(x.id); return `<a class="row" href="#/t/quizzes/${x.id}"><div class="row-main"><div class="row-title">${esc(x.title)}</div>
+      <div class="row-sub">${(x.questions?.items || []).length}문제 · ${Math.round(x.time_limit / 60)}분 · ${x.retry_min ?? 10}분 뒤 재응시${u.length ? ` · 연결: ${esc(u.join(', '))}` : ' · 아직 연결 안 됨'}</div></div><b style="color:var(--primary)">→</b></a>`; }).join('') : empty('아직 만든 재시험이 없어요')}</div>`;
+}
+async function tQuizEdit(id) {
+  const main = layout('/t/vocab');
+  const isNew = id === 'new';
+  let qz = { title: '', time_limit: 300, retry_min: 10, questions: { sections: [], items: [] } }, keys = [];
+  if (!isNew) {
+    main.innerHTML = '<div class="loading"><img src="icons/emblem.png" alt="">불러오는 중…</div>';
+    qz = await q(sb.from('quizzes').select('*').eq('id', id).single());
+    keys = (await q(sb.from('quiz_keys').select('answers').eq('quiz_id', id).maybeSingle()))?.answers || [];
+  }
+  main.innerHTML = `<a class="back" href="#/t/quizzes">← 앱 재시험</a><h1 class="page">${isNew ? '새 재시험 만들기' : '재시험 고치기'}</h1>
+    <div class="card"><form id="qf" class="form-grid">
+      <label class="full">이름<input name="title" required value="${esc(qz.title)}" placeholder="예: 예비고1 12/12 복습 재시험"></label>
+      <label>시험 시간 (분)<input name="mins" type="number" min="1" max="120" value="${Math.round(qz.time_limit / 60)}"></label>
+      <label>떨어지면 몇 분 뒤 다시 (분)<input name="retry" type="number" min="0" max="120" value="${qz.retry_min ?? 10}"></label>
+      <label class="full">문제 <span class="muted small">(번호 → 문제 → 보기(①②③…) → 정답 순서. 보기가 없으면 O/X 문제)</span>
+        <textarea name="body" style="min-height:360px;font-family:inherit" placeholder="${esc(QUIZ_HELP)}">${esc(isNew ? '' : quizToText(qz, keys))}</textarea></label>
+      <div class="full" id="qprev"></div>
+      <div class="full flex wrap" style="gap:8px"><button type="button" class="btn" id="qcheck">미리보기</button><button class="btn primary">저장</button>
+        ${isNew ? '' : '<button type="button" class="btn danger" id="qdel" style="margin-left:auto">삭제</button>'}</div>
+    </form></div>
+    <details class="card"><summary style="font-weight:700">쓰는 법 예시</summary><pre class="small" style="white-space:pre-wrap;margin:10px 0 0">${esc(QUIZ_HELP)}</pre>
+      <p class="small muted">· 보기는 한 줄에 하나씩, 또는 한 줄에 ① … ② … 처럼 이어서 써도 돼요.<br>· 정답은 ②, 2, 또는 보기 글자 그대로 써도 돼요.<br>· 지문처럼 긴 문제는 문제 줄 아래에 이어서 여러 줄로 쓰면 돼요.</p></details>`;
+  const f = main.querySelector('#qf'), prev = main.querySelector('#qprev');
+  const show = () => {
+    const r = parseQuiz(f.body.value);
+    prev.innerHTML = r.errs.length ? `<div class="card" style="background:var(--bad-weak);margin:0"><b>고칠 곳 ${r.errs.length}개</b><br>${r.errs.map(esc).join('<br>')}</div>`
+      : `<div class="card" style="margin:0;background:var(--bg)"><b>${r.questions.items.length}문제 확인 ✓</b> (O/X ${r.answers.filter((a, i) => { const o = r.questions.sections[r.questions.items[i][0]]; return o.length === 2 && o[0] === 'O'; }).length}개)
+        ${r.questions.items.map(([si, t], i) => `<div class="small" style="padding:6px 0;border-top:1px solid var(--line)"><b>${i + 1}.</b> ${esc(trunc(t, 60))}<br><span class="muted">${r.questions.sections[si].map(o => o === r.answers[i] ? `<b style="color:var(--ok)">✓ ${esc(o)}</b>` : esc(o)).join(' · ')}</span></div>`).join('')}</div>`;
+    return r;
+  };
+  main.querySelector('#qcheck').onclick = show;
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const r = show(); if (r.errs.length) return toast('고칠 곳을 먼저 고쳐 주세요', 'err');
+    const btn = f.querySelector('button.primary'); busy(btn, true);
+    try {
+      const row = { title: f.title.value.trim(), time_limit: Math.max(1, +f.mins.value || 5) * 60, retry_min: Math.max(0, +f.retry.value || 0), questions: r.questions };
+      let qid = isNew ? null : id;
+      if (isNew) qid = (await q(sb.from('quizzes').insert(row).select('id').single())).id;
+      else await q(sb.from('quizzes').update(row).eq('id', id));
+      await q(sb.from('quiz_keys').upsert({ quiz_id: qid, answers: r.answers }, { onConflict: 'quiz_id' }));
+      toast(`저장했어요 · ${r.answers.length}문제`); location.hash = '/t/quizzes';
+    } catch (err) { busy(btn, false); }
+  };
+  main.querySelector('#qdel')?.addEventListener('click', async () => {
+    const used = await q(sb.from('class_days').select('id').or(`t1_quiz.eq.${id},t2_quiz.eq.${id}`));
+    if (used.length) return toast(`수업일 ${used.length}곳에 연결돼 있어서 지울 수 없어요. 연결을 먼저 빼 주세요.`, 'err');
+    if (!confirm('이 재시험을 지울까요?')) return;
+    await q(sb.from('quiz_keys').delete().eq('quiz_id', id)); await q(sb.from('quizzes').delete().eq('id', id)); toast('지웠어요'); location.hash = '/t/quizzes';
+  });
 }
 
 async function tQna(id) {
