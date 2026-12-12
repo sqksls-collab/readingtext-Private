@@ -224,7 +224,17 @@ details summary{cursor:pointer;color:var(--primary);font-size:13px}
 .hello-star{position:relative;flex-shrink:0;display:inline-block}
 .hello-star img{filter:drop-shadow(0 0 10px #f5d77a)}
 .hello-star i{position:absolute;top:-6px;right:-8px;font-style:normal;font-size:18px}
+.aprow{padding:10px;border-bottom:1px solid var(--line)}.aprow.warn{background:var(--warn-weak);border-radius:10px}
+.todo{display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:12px;background:#fff;border:1px solid var(--line);margin-bottom:8px;color:var(--text)}
+.todo .n{margin-left:auto;color:var(--primary);white-space:nowrap}.todo.hot{border:2px solid var(--primary)}
 .statbtn{cursor:pointer}.statbtn:hover{outline:2px solid var(--primary);outline-offset:-2px}
+tr.vpart td{border-top:0;padding-top:2px}
+.vsteps{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:10px 0}
+.vsteps a{padding:5px 12px;border-radius:999px;border:1px solid var(--line);background:#fff;color:var(--text);font-size:14px}
+.vsteps a.done{background:#f1f2f5;color:#9aa0ab;text-decoration:line-through}
+.vsteps a.now{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:700;font-size:16px;padding:6px 14px;box-shadow:0 2px 8px #2f5d5055}
+.vsteps i{font-style:normal;color:var(--muted)}
+.vnote{background:#fff8e6;border:1px solid #f3d892;border-radius:12px;padding:12px 14px;margin-bottom:12px}
 </style>
 </head>
 <body>
@@ -571,7 +581,7 @@ async function route() {
 function layout(active) {
   const p = state.profile, T = isStaff(), P = p.role === 'parent';
   const items = P ? [['/', '홈'], ...(state.kids || []).map(k => ['/child/' + k.id, k.full_name])] : T
-    ? [['/t', '대시보드'], ['/t/todo', '미흡 현황'], ['/t/records', '수업 기록'], ['/t/students', '학생 관리'], ['/t/videos', '수업 영상'], ['/t/assignments', '숙제'], ['/t/vocab', '테스트'], ['/t/qna', '질문'], ['/t/classes', '반 관리']]
+    ? [['/t', '대시보드'], ['/t/todo', '미흡 현황'], ['/t/records', '수업 기록'], ['/t/roster', '학생 명단'], ['/t/students', '학생 관리'], ['/t/videos', '수업 영상'], ['/t/assignments', '숙제'], ['/t/vocab', '테스트'], ['/t/qna', '질문'], ['/t/classes', '반 관리']]
     : [['/', '홈'], ['/videos', '수업 영상'], ['/assignments', '숙제'], ['/vocab', '테스트'], ['/qna', '질문'], ['/report', '내 성적']];
   $app.innerHTML = `<div class="layout">
     <aside class="side"><img src="icons/emblem.png" alt="송지희 국어" class="m-logo"><div class="brand"><img src="icons/logo-horizontal.png" alt="${esc(SITE_NAME)}">${VERSION_TAG ? `<small>${VERSION_TAG}</small>` : ''}</div>
@@ -766,6 +776,7 @@ class Tracker {
     if (pe) pe.innerHTML = (this.completed || p >= COMPLETE_PCT) ? badge('시청 완료 ✓', 'ok') : `<b>${p}%</b>`;
     if (pb) pb.style.width = p + '%';
     if (pi) pi.textContent = `총 시청 시간 ${fmtDur(this.total)} · ${COMPLETE_PCT}% 이상 보면 완료로 표시돼요`;
+    const nx = document.getElementById('vnext'); if (nx) nx.style.display = (this.completed || p >= COMPLETE_PCT) ? '' : 'none';
   }
   async save() {
     if (!this.dirty || this.saving) return;
@@ -914,16 +925,34 @@ function greetingFor(S, b) {
   const seed = [...(todayISO() + uid())].reduce((n, c) => n + c.charCodeAt(0), 0); // 같은 날엔 같은 문구
   return list[seed % list.length].replace(/\{n\}/g, b?.open ?? 0);
 }
+// 📢 공지 모아보기: 반 전체 알림으로 보낸 내용 (최근 3개 + 전체 보기)
+async function noticeCard(classIds) {
+  classIds = [...new Set(classIds.filter(Boolean))]; if (!classIds.length) return '';
+  const rows = await q(sb.from('notices').select('id,title,body,show_at,class_id').in('class_id', classIds).lte('show_at', new Date().toISOString()).order('show_at', { ascending: false }).limit(30)).catch(() => []);
+  if (!rows.length) return '';
+  state.noticeRows = rows;
+  const fresh = x => Date.now() - new Date(x.show_at).getTime() < 3 * 864e5;
+  return `<div class="card"><div class="flex between"><h2 style="margin:0">📢 공지</h2>${rows.length > 3 ? '<a href="#" class="small" data-notices>전체 보기 →</a>' : ''}</div>
+    ${rows.slice(0, 3).map(x => `<a href="#" class="row" data-notice="${x.id}"><div class="row-main"><div class="row-title">${esc(x.title)}</div><div class="row-sub">${fmtDate(x.show_at)}${classIds.length > 1 ? ' · ' + esc(className(x.class_id)) : ''}</div></div>${fresh(x) ? badge('NEW', 'warn') : ''}</a>`).join('')}</div>`;
+}
+document.addEventListener('click', e => {
+  const one = e.target.closest('[data-notice]'), all = e.target.closest('[data-notices]');
+  if (!one && !all) return; e.preventDefault();
+  const rows = state.noticeRows || [];
+  if (one) { const x = rows.find(r => r.id === one.dataset.notice); if (!x) return;
+    modal(`<h2>${esc(x.title)}</h2><p class="small muted" style="margin-top:-6px">${fmtDate(x.show_at)}</p><p class="pre">${esc(x.body)}</p><div class="right"><button class="btn" data-close>닫기</button></div>`); return; }
+  modal(`<h2>📢 공지 <span class="muted small">${rows.length}개</span></h2>${rows.map(x => `<div style="padding:10px 0;border-bottom:1px solid var(--line)"><b>${esc(x.title)}</b> <span class="small muted">${fmtDate(x.show_at)}</span><p class="pre small" style="margin:4px 0 0">${esc(x.body)}</p></div>`).join('')}<div class="right"><button class="btn" data-close>닫기</button></div>`);
+});
 async function sHome() {
   const main = layout('/');
   const [d, S] = await Promise.all([loadStudentData(), loadSettings().catch(() => ({}))]);
   state.myBook = null;
-  const [book, fee] = await Promise.all([myBookCard(uid(), 'student').catch(() => ''), feePayCard(uid(), 'student').catch(() => '')]);
+  const [book, fee, notes] = await Promise.all([myBookCard(uid(), 'student').catch(() => ''), feePayCard(uid(), 'student').catch(() => ''), noticeCard([state.profile.class_id]).catch(() => '')]);
   const todoV = d.videos.filter(v => !d.pm[v.id]?.completed);
   const todoA = d.assignments.filter(a => !d.asgDone(a));
   const graded = Object.values(d.sm).filter(s => s.graded_at && !d.ctx.asg[s.assignment_id]);
   main.innerHTML = `${installBanner()}<div id="pushbar"></div><div class="hello">${greetKind(state.myBook) === 'perfect' ? '<span class="hello-star"><img src="icons/emblem.png" alt=""><i>✨</i></span>' : '<img src="icons/emblem.png" alt="">'}<h1 class="page" style="margin:0">${esc(state.profile.full_name)} 학생,<br>${esc(greetingFor(S, state.myBook))}</h1></div>
-    ${fee}${book}
+    ${fee}${notes}${weekVideoBox(d)}${book}
     <div class="grid stats">
       ${stat(`${d.videos.length - todoV.length} / ${d.videos.length}`, '완료한 영상')}
       ${stat(todoA.length, '제출할 숙제')}
@@ -937,6 +966,20 @@ async function sHome() {
   fillPushBar(); wireFeePay(main);
 }
 
+// 📺 이번 주 영상: 가장 최근에 올라온 영상 묶음(8일 안)을 순서대로 안내해요
+const vNoteLine = v => v.description ? `<div class="row-sub" style="margin-top:4px">📌 ${esc(v.description.split('\n')[0].slice(0, 40))}</div>` : '';
+function weekVideoBox(d) {
+  const vids = d.videos.filter(v => v.published !== false);
+  if (!vids.length) return '';
+  const last = vids.reduce((a, b) => new Date(b.created_at) > new Date(a.created_at) ? b : a);
+  if (Date.now() - new Date(last.created_at).getTime() > 8 * 864e5) return '';
+  const parts = last.group_id ? vids.filter(x => x.group_id === last.group_id).sort((a, b) => (a.part || 0) - (b.part || 0)) : [last];
+  const done = x => !!d.pm[x.id]?.completed, left = parts.filter(x => !done(x)).length, cur = parts.find(x => !done(x));
+  if (!left) return `<div class="card vweek"><b>📺 이번 주 영상 ${parts.length > 1 ? parts.length + '개 ' : ''}다 봤어요 ✓</b></div>`;
+  return `<div class="card vweek" style="border:2px solid var(--primary)"><b>📺 이번 주 영상 ${parts.length}개 중 <span style="color:var(--bad)">${left}개</span> 남았어요</b>
+    ${parts.length > 1 ? `<div class="vsteps">${parts.map(x => `<a href="#/video/${x.id}" class="${x === cur ? 'now' : done(x) ? 'done' : ''}">${x === cur ? '▶ ' : ''}${x.part}번${x === cur ? ' 보기' : done(x) ? ' ✓' : ''}</a>`).join('<i>→</i>')}</div>`
+      : `<div style="margin-top:8px"><a class="btn primary" href="#/video/${cur.id}">▶ 영상 보기</a></div>`}</div>`;
+}
 async function sVideos() {
   const main = layout('/videos');
   const d = await loadStudentData();
@@ -946,15 +989,14 @@ async function sVideos() {
     const parts = v.group_id ? d.videos.filter(x => x.group_id === v.group_id).sort((a, b) => (a.part || 0) - (b.part || 0)) : [v];
     if (parts.length < 2) { const p = d.pm[v.id], pct = p?.percent || 0;
       cards.push(`<a class="vcard" href="#/video/${v.id}">${thumb(v, p?.completed)}<div class="body">
-        <div class="row-title">${esc(v.title)}</div><div class="bar"><i style="width:${pct}%"></i></div>
+        <div class="row-title">${esc(v.title)}</div>${vNoteLine(v)}<div class="bar" style="margin-top:6px"><i style="width:${pct}%"></i></div>
         <div class="row-sub" style="margin-top:6px">${p ? `${pct}% 시청 · ${fmtDate(p.last_watched_at)}` : '아직 안 봤어요'}</div></div></a>`); continue; }
     const doneN = parts.filter(x => d.pm[x.id]?.completed).length, pct = Math.round(parts.reduce((n, x) => n + (d.pm[x.id]?.completed ? 100 : d.pm[x.id]?.percent || 0), 0) / parts.length);
     const nextP = parts.find(x => !d.pm[x.id]?.completed) || parts[0];
     cards.push(`<a class="vcard" href="#/video/${nextP.id}">${thumb(parts[0], doneN === parts.length)}<div class="body">
-      <div class="row-title">${esc(groupTitle(v.title))} <span class="small muted">· ${parts.length}개</span></div><div class="bar"><i style="width:${pct}%"></i></div>
-      <div class="row-sub" style="margin-top:6px">${parts.length}개 중 ${doneN}개 완료${doneN < parts.length ? ` · 다음: ${nextP.part}번` : ''}</div></div></a>`);
+      <div class="row-title">${esc(groupTitle(v.title))}</div>${vNoteLine(v)}<div class="bar" style="margin-top:6px"><i style="width:${pct}%"></i></div></div></a>`);
   }
-  main.innerHTML = `<h1 class="page">수업 영상</h1>
+  main.innerHTML = `<h1 class="page">수업 영상</h1>${weekVideoBox(d)}
     ${d.videos.length ? `<div class="vgrid">${cards.join('')}</div>`
       : `<div class="card">${empty('아직 올라온 영상이 없어요')}</div>`}`;
 }
@@ -970,17 +1012,18 @@ async function sVideo(id) {
     v.group_id ? q(sb.from('videos').select('id,title,part').eq('group_id', v.group_id).order('part')) : [],
     v.group_id ? q(sb.from('video_progress').select('video_id,percent,completed').eq('user_id', uid())) : []
   ]);
-  const partsHTML = parts.length > 1 ? `<div class="card"><h2>${esc(groupTitle(v.title))} <span class="muted small">${parts.length}개</span></h2>
-    ${parts.map(x => { const p = partProg.find(y => y.video_id === x.id), pct = p?.completed ? 100 : p?.percent || 0;
-      return `<a class="row" href="#/video/${x.id}" ${x.id === v.id ? 'style="background:#f6f5f1"' : ''}><div class="row-main"><div class="row-title">${x.id === v.id ? '▶ ' : ''}${x.part}번 영상</div>
-        <div class="bar"><i style="width:${pct}%"></i></div></div>${p?.completed ? badge('완료', 'ok') : badge(pct + '%', pct ? 'warn' : '')}</a>`; }).join('')}</div>` : '';
-  main.innerHTML = `<a href="#/videos" class="back">← 영상 목록</a><h1 class="page">${esc(v.title)}</h1>
+  const pdone = x => x.id === v.id ? !!prog?.completed : !!partProg.find(y => y.video_id === x.id)?.completed;
+  const nextPart = parts.length > 1 ? parts.find(x => (x.part || 0) > (v.part || 0)) : null;
+  const stepsHTML = parts.length > 1 ? `<div class="vsteps">${parts.map(x => `<a href="#/video/${x.id}" class="${x.id === v.id ? 'now' : pdone(x) ? 'done' : ''}">${x.id === v.id ? '▶ ' : ''}${x.part}번${x.id === v.id ? ' (지금)' : pdone(x) ? ' ✓' : ''}</a>`).join('<i>→</i>')}<span class="small muted">순서대로 보세요</span></div>` : '';
+  main.innerHTML = `<a href="#/videos" class="back">← 영상 목록</a><h1 class="page">${esc(parts.length > 1 ? groupTitle(v.title) : v.title)}</h1>
+    ${v.description ? `<div class="vnote"><b>📌 보기 전에 꼭 읽기</b><p class="pre" style="margin:4px 0 0">${esc(v.description)}</p></div>` : ''}
+    ${stepsHTML}
     <div class="player-wrap"><div id="player"></div></div>
     <div class="card"><div class="flex between"><b>내 진도</b><span id="pct"></span></div>
       <div class="bar big"><i id="pbar"></i></div><p class="muted small" id="pinfo" style="margin-bottom:0"></p>
-      ${v.no_skip ? '<p class="muted small" style="margin:4px 0 0">🔒 이 영상은 아직 안 본 부분으로 건너뛸 수 없어요.</p>' : ''}</div>
-    ${partsHTML}
-    ${v.description ? `<div class="card"><h2>설명</h2><p class="pre">${esc(v.description)}</p></div>` : ''}
+      ${v.no_skip ? '<p class="muted small" style="margin:4px 0 0">🔒 이 영상은 아직 안 본 부분으로 건너뛸 수 없어요.</p>' : ''}
+      ${nextPart ? `<a id="vnext" class="btn primary w100" style="display:none;margin-top:12px;font-size:16px;padding:12px" href="#/video/${nextPart.id}">${v.part}번 다 봤어요! ▶ ${nextPart.part}번 영상 보기</a>`
+        : parts.length > 1 ? `<p id="vnext" style="display:none;margin:12px 0 0;text-align:center"><b>이번 영상 ${parts.length}개 다 봤어요! 🎉</b></p>` : ''}</div>
     ${linked.length ? `<div class="card"><h2>이 영상의 숙제</h2>${linked.map(a => assignRow(a, subs.find(s => s.assignment_id === a.id), '#/assignment/' + a.id)).join('')}</div>` : ''}`;
   const tracker = new Tracker(v, prog);
   cleanup = () => tracker.stop();
@@ -1738,6 +1781,7 @@ async function sendPushModal(list, msg = {}, opts = {}) {
     <div class="flex wrap" style="gap:14px"><label class="inline" style="margin:0"><input type="radio" name="pp" value="0" checked> 학생만</label><label class="inline" style="margin:0"><input type="radio" name="pp" value="1"> 학생+학부모</label></div>
     <div class="flex wrap" style="gap:14px;margin-top:8px"><label class="inline" style="margin:0"><input type="radio" name="pwhen" value="now" checked> 지금 보내기</label><label class="inline" style="margin:0"><input type="radio" name="pwhen" value="later"> ⏰ 예약</label>
       <input type="datetime-local" id="pat" value="${toLocalInput(later.toISOString())}" style="width:auto;display:none"></div>
+    ${pool ? '<label class="inline" style="margin:10px 0 0"><input type="checkbox" id="pkeep" checked> 📢 앱 공지로도 남기기 <span class="muted small">(알림 꺼 둔 사람도 앱에서 봐요)</span></label>' : ''}
     <div class="flex wrap" style="margin-top:12px"><button class="btn primary" id="psend">알림 보내기</button>
       <button class="btn" id="psms">📱 문자로 보내기</button><button class="btn" data-close>닫기</button></div>
     <p id="pres" class="small" style="margin-bottom:0"></p>`);
@@ -1747,12 +1791,16 @@ async function sendPushModal(list, msg = {}, opts = {}) {
     const L = curList(), off = L.filter(s => !state.pushUsers?.has(s.id));
     m.querySelectorAll('#pcls [data-c]').forEach(b => b.classList.toggle('on', selCls.has(b.dataset.c)));
     m.querySelector('#pwho').innerHTML = `<div class="small">받는 학생 <b>${L.length}</b>명 · 알림 켠 학생 <b>${L.length - off.length}</b>명</div>
+      ${opts.offlineNames?.length ? `<div class="small" style="color:var(--bad);margin-top:2px">📱 앱 미가입 ${opts.offlineNames.length}명 (${opts.offlineNames.map(esc).join(', ')}) → 보낸 뒤 <b>문자로 보내기</b>를 눌러 주세요</div>` : ''}
       ${off.length ? `<div class="small" style="color:var(--bad);margin-top:2px">🔕 알림 꺼짐 ${off.length}명 (못 받아요 · 문자나 갠톡 필요): ${off.map(s => esc(s.full_name)).join(', ')}</div>` : ''}
       ${!pool && L.length <= 30 ? `<div class="who">${L.map(s => `<span>${esc(s.full_name)}${state.pushUsers?.has(s.id) ? '' : ' 🔕'}</span>`).join('')}</div>` : ''}`;
   };
   drawWho();
   m.querySelector('#pcls')?.addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (!b) return; selCls.has(b.dataset.c) ? selCls.delete(b.dataset.c) : selCls.add(b.dataset.c); notReached = null; drawWho(); });
   m.querySelectorAll('[name=pwhen]').forEach(r => r.onchange = () => { m.querySelector('#pat').style.display = isLater() ? '' : 'none'; m.querySelector('#psend').textContent = isLater() ? '예약하기' : '알림 보내기'; });
+  // 📢 반 전체 알림은 앱 공지로도 남겨요 (학생 홈 · 학부모 화면의 '공지')
+  const keepNotice = (title, body, at) => pool && m.querySelector('#pkeep')?.checked && selCls.size
+    ? q(sb.from('notices').insert([...selCls].map(c => ({ class_id: c, title: title || '공지', body, for_parents: withParents(), show_at: (at || new Date()).toISOString() })))).catch(() => null) : null;
   m.querySelector('#psend').onclick = async e => {
     const L = curList(); if (!L.length) return toast('받는 학생이 없어요', 'err');
     const btn = e.currentTarget, title = m.querySelector('#pt').value.trim(), body = m.querySelector('#pb').value;
@@ -1764,6 +1812,7 @@ async function sendPushModal(list, msg = {}, opts = {}) {
       try {
         const label = pool ? [...selCls].map(className).join(', ') : L.length === 1 ? L[0].full_name : `${L[0].full_name} 외 ${L.length - 1}명`;
         await q(sb.from('scheduled_pushes').insert({ label, user_ids: L.map(s => s.id), include_parents: withParents(), title, body, url: msg.url || './', send_at: when.toISOString() }));
+        await keepNotice(title, body, when);
         m.remove(); toast(`⏰ ${fmtDate(when.toISOString())}에 보내도록 예약했어요`); document.getElementById('schedBox') && schedCard(document.getElementById('schedBox'));
       } catch (err) { busy(btn, false); }
       return;
@@ -1773,13 +1822,14 @@ async function sendPushModal(list, msg = {}, opts = {}) {
       title, body, url: msg.url || './', include_parents: withParents() } });
     busy(btn, false);
     if (error || data?.error) return toast('보내지 못했어요: ' + (data?.error || error.message), 'err');
+    await keepNotice(title, body);
     const reached = new Set(data.reached || []); notReached = L.filter(s => !reached.has(s.id));
     m.querySelector('#pres').innerHTML = `✅ 학생 <b>${data.students.users}</b>명${withParents() ? `, 학부모 <b>${data.parents.users}</b>명` : ''}에게 보냈어요.` +
       (notReached.length ? `<br>못 받은 학생 <b>${notReached.length}</b>명: ${notReached.map(s => esc(s.full_name)).join(', ')} → <b>📱 문자로 보내기</b>를 눌러 주세요.` : '');
   };
   m.querySelector('#psms').onclick = () => {
     const targets = notReached || curList().filter(s => !state.pushUsers?.has(s.id));
-    const nums = [...new Set(targets.flatMap(s => [s.phone, ...(withParents() ? parentsOf(s.id).map(p => p.phone) : [])]).filter(Boolean).map(n => n.replace(/[^0-9+]/g, '')))];
+    const nums = [...new Set([...targets.flatMap(s => [s.phone, ...(withParents() ? parentsOf(s.id).map(p => p.phone) : [])]), ...(opts.offlinePhones || [])].filter(Boolean).map(n => n.replace(/[^0-9+]/g, '')))];
     if (!nums.length) return toast('문자 보낼 사람이 없어요 (알림 꺼진 학생의 전화번호가 없어요)', 'err');
     const text = `[${SITE_NAME}] ${m.querySelector('#pb').value}`;
     if (/android|iphone|ipad/i.test(UA)) {
@@ -1910,8 +1960,9 @@ async function pHome() {
 async function pChild(id) {
   const main = layout('/child/' + id);
   if (!state.kids.find(k => k.id === id)) { main.innerHTML = `<div class="card">${empty('연결된 자녀가 아니에요')}</div>`; return; }
-  const [r, book, fee, feeOn] = await Promise.all([loadReport(id), myBookCard(id, 'parent').catch(() => ''), parentFeeCard(id).catch(() => ''), feePayCard(id, 'parent').catch(() => '')]);
-  main.innerHTML = `<div id="pushbar" class="no-print"></div>` + `<div class="no-print">${feeOn}${fee}${book}</div>` + reportHTML(r);
+  const kid = state.kids.find(k => k.id === id);
+  const [r, book, fee, feeOn, notes] = await Promise.all([loadReport(id), myBookCard(id, 'parent').catch(() => ''), parentFeeCard(id).catch(() => ''), feePayCard(id, 'parent').catch(() => ''), noticeCard([kid?.class_id]).catch(() => '')]);
+  main.innerHTML = `<div id="pushbar" class="no-print"></div>` + `<div class="no-print">${feeOn}${fee}${notes}${book}</div>` + reportHTML(r);
   fillPushBar(); wireFeePay(main);
 }
 
@@ -1924,6 +1975,7 @@ async function teacherRoute([a, b, c, d, e, f]) {
                   assignments: tAssignments, assignment: tAssignment, vocab: c => c ? tVocab(c) : tVocabList(), report: tReport };
   if (!b) return tDash();
   if (b === 'records') return tRecords(c, d, e, f);
+  if (b === 'roster') return tRoster(c, d);
   if (b === 'qna') return tQna(c);
   if (b === 'todo') return tTodo(c);
   if (b === 'quizzes') return c ? tQuizEdit(c) : tQuizList();
@@ -1997,10 +2049,78 @@ async function blWaitCard(box) {
       <span><b>${esc(className(c) || '반 없음')}</b> <span class="small muted">${[...new Set(list.map(x => x.roster?.name).filter(Boolean))].map(esc).join(', ')}</span></span>
       <a class="btn sm primary" href="#/t/records/${c}/black">확인하러 가기 (${list.length})</a></div>`).join('')}</div>`;
 }
+// 🙋 가입 승인: 명단과 짝 맞추기 · 학부모님이 학생으로 가입했는지 확인
+const PARENT_WORD = /(어머니|아버지|엄마|아빠|학부모|부모|맘)/;
+const digits = x => String(x || '').replace(/[^0-9]/g, '');
+async function approveModal(pending) {
+  const clsIds = [...new Set(pending.map(p => p.class_id).filter(Boolean))];
+  const ro = clsIds.length ? await q(sb.from('roster').select('id,name,class_id,profile_id,parent_phone,status').in('class_id', clsIds).eq('status', '재원')) : [];
+  const norm = x => String(x || '').replace(/\s/g, '');
+  const rowOf = p => {
+    if (p.role === 'parent') { const kids = (state.childrenByParent?.[p.id] || []).map(k => k.full_name).join(', ');
+      return `<div class="aprow" data-id="${p.id}"><b>${esc(p.full_name || p.email)}</b> ${badge('학부모')}<div class="small muted">${kids ? '자녀: ' + esc(kids) : '연결된 자녀 없음'} · ${esc(p.phone || '')}</div>
+        <div class="flex wrap" style="gap:6px;margin-top:6px"><button class="btn sm primary" data-ap="ok">승인</button><button class="btn sm danger" data-ap="no">거절</button></div></div>`; }
+    const mine = ro.filter(r => r.class_id === p.class_id);
+    const byPhone = digits(p.phone).length >= 10 ? mine.find(r => digits(r.parent_phone) === digits(p.phone)) : null;
+    const suspect = PARENT_WORD.test(p.full_name || '') || byPhone;
+    const child = byPhone || mine.find(r => norm(r.name) === norm((p.full_name || '').replace(PARENT_WORD, '')));
+    const free = mine.filter(r => !r.profile_id), same = free.find(r => norm(r.name) === norm(p.full_name));
+    return `<div class="aprow${suspect ? ' warn' : ''}" data-id="${p.id}"><b>${esc(p.full_name || p.email)}</b> ${badge('학생으로 가입')}<div class="small muted">${esc(className(p.class_id) || '반 코드 없이 가입')} · ${esc(p.phone || '')} · ${fmtDate(p.created_at, false)}</div>
+      ${suspect ? `<div class="small" style="color:var(--warn);margin-top:4px"><b>⚠️ 학부모님 같아요</b> (${byPhone ? `${esc(byPhone.name)} 학부모 번호로 가입` : '이름에 학부모 표시'})</div>
+        <div class="flex wrap" style="gap:6px;margin-top:6px"><button class="btn sm primary" data-ap="parent" data-child="${child?.profile_id || ''}" data-cname="${esc(child?.name || '')}">학부모로 바꾸고${child?.profile_id ? ` ${esc(child.name)}와 연결` : ''}</button><button class="btn sm" data-ap="notparent">학생 맞아요</button><button class="btn sm danger" data-ap="no">거절</button></div>` : ''}
+      <div class="apstu" ${suspect ? 'style="display:none"' : ''}><div class="small" style="margin-top:6px">명단의 <select data-ro style="width:auto;padding:4px 8px"><option value="">명단에 없음</option>${free.map(r => `<option value="${r.id}" ${r === same ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select> ${same ? badge('이름 같아요', 'ok') : p.class_id ? badge('명단에 없는 이름', 'bad') : ''}</div>
+        <div class="flex wrap" style="gap:6px;margin-top:6px"><button class="btn sm primary" data-ap="ok">${same ? '명단과 연결하고 승인' : p.class_id ? '명단에 추가하고 승인' : '승인'}</button><button class="btn sm danger" data-ap="no">거절</button></div></div></div>`;
+  };
+  const m = modal(`<h2>가입 승인 <span class="muted small">${pending.length}명</span></h2><p class="small muted" style="margin-top:-6px">명단 이름과 같은 학생은 가입할 때 자동으로 승인돼요. 여기는 확인이 필요한 사람만 있어요.</p>
+    <div style="max-height:65vh;overflow:auto">${pending.length ? pending.map(rowOf).join('') : empty('없어요 🎉')}</div><div class="right"><button class="btn" data-close>닫기</button></div>`);
+  m.addEventListener('change', e => { const sel = e.target.closest('[data-ro]'); if (!sel) return;
+    const btn = sel.closest('.aprow').querySelector('.apstu [data-ap="ok"]'); btn.textContent = sel.value ? '명단과 연결하고 승인' : '명단에 추가하고 승인'; });
+  m.addEventListener('click', async e => {
+    const b = e.target.closest('[data-ap]'); if (!b) return;
+    const row = b.closest('.aprow'), p = pending.find(x => x.id === row.dataset.id), act = b.dataset.ap;
+    if (act === 'notparent') { row.querySelector('.apstu').style.display = ''; b.parentElement.remove(); return; }
+    busy(b, true);
+    try {
+      if (act === 'no') { await q(sb.from('profiles').update({ status: 'rejected' }).eq('id', p.id)); }
+      else if (act === 'parent') {
+        const nm = b.dataset.cname ? `${b.dataset.cname} 학부모` : p.full_name;
+        await q(sb.from('profiles').update({ role: 'parent', class_id: null, full_name: nm, status: 'approved' }).eq('id', p.id));
+        if (b.dataset.child) await q(sb.from('parent_links').insert({ parent_id: p.id, student_id: b.dataset.child }));
+      } else if (p.role === 'student' && p.class_id) {
+        const rid = row.querySelector('[data-ro]')?.value;
+        if (rid) await q(sb.from('roster').update({ profile_id: p.id }).eq('id', rid));
+        else await q(sb.from('roster').insert({ class_id: p.class_id, name: p.full_name, status: '재원', mode: '현장', sms: true, profile_id: p.id, memo: p.phone ? '학생 ' + p.phone : null }));
+        await q(sb.from('profiles').update({ status: 'approved' }).eq('id', p.id));
+      } else await q(sb.from('profiles').update({ status: 'approved' }).eq('id', p.id));
+      row.innerHTML = `<span class="small">${act === 'no' ? '거절했어요' : act === 'parent' ? '학부모로 바꿨어요 ✓' : '승인했어요 ✓'} · ${esc(p.full_name || '')}</span>`;
+      m.dataset.changed = '1';
+    } catch (err) { busy(b, false); }
+  });
+  m.addEventListener('click', e => { if (e.target.closest('[data-close]') && m.dataset.changed) setTimeout(route, 0); });
+}
+// 📋 선생님 첫 화면: 오늘 할 일 (0개인 줄은 안 보여요)
+function todoRows(t, pendingN, ungradedN) {
+  const names = (arr, f) => { const n = [...new Set(arr.map(f).filter(Boolean))]; return n.length ? esc(n.slice(0, 2).join(', ') + (n.length > 2 ? ` 외 ${n.length - 2}` : '')) : ''; };
+  const rows = [
+    [t.tq.length, '❓', '새 학생 질문', names(t.tq, x => t.pm[x.user_id]?.full_name), '#/t/qna', true],
+    [ungradedN, '✍️', '채점 대기', '사진 숙제', 'act:stGrade'],
+    [t.tfee.length, '🏦', '입금 확인', names(t.tfee, x => x.roster?.name), t.tfee[0] ? `#/t/records/${t.tfee[0].fee?.class_id}/fees` : '#/t'],
+    [pendingN, '🙋', '가입 승인 대기', '이름 확인이 필요한 가입자', 'act:stPending'],
+    [t.tbl.length, '📌', '블랙리스트 해결 확인', '', t.tbl[0] ? `#/t/records/${t.tbl[0].roster?.class_id}/black` : '#/t']
+  ].filter(r => r[0]);
+  return (rows.length ? rows.map(([n, ic, label, sub, href, hot]) => `<a class="todo${hot ? ' hot' : ''}" ${href.startsWith('act:') ? `data-act="${href.slice(4)}" style="cursor:pointer"` : `href="${href}"`}><span>${ic}</span><b>${label}</b><span class="small muted">${sub}</span><b class="n">${n} →</b></a>`).join('')
+      : '<div class="card" style="text-align:center;padding:20px;font-size:17px;margin-bottom:8px"><b>오늘 할 일 끝! 🎉</b></div>')
+    + `<a class="todo" href="#/t/todo"><span>📋</span><b>미흡 학생</b><span class="small muted">숙제·재시험·점수 미입력</span><b class="n">보기 →</b></a>`;
+}
 async function tDash() {
   const main = layout('/t');
   const [d, usage] = await Promise.all([loadTeacherData(), sb.rpc('storage_usage').then(r => r.data || null, () => null)]);
   let cls = sessionStorage.getItem('dashClass') || '', vcat = sessionStorage.getItem('dashCat') || '';
+  const [tq, tfee, tbl] = await Promise.all([
+    q(sb.from('questions').select('id, user_id').in('status', ['open', 'confused'])).catch(() => []),
+    q(sb.from('fee_items').select('id, roster:roster_id(name), fee:fee_id(amount, class_id)').eq('pay_status', 'bank_wait').is('paid_at', null)).catch(() => []),
+    q(sb.from('bl_submissions').select('id, roster:roster_id(class_id)').eq('status', 'pending')).catch(() => [])]);
+  const todo = { tq, tfee, tbl, pm: Object.fromEntries(d.profiles.map(p => [p.id, p])) };
   const draw = () => {
     const studs = d.approved.filter(s => !cls || s.class_id === cls);
     const vids = d.videos.filter(v => v.published && (!cls || !v.class_id || v.class_id === cls));
@@ -2018,16 +2138,11 @@ async function tDash() {
     const sb_ = (act, ...args) => stat(...args).replace('class="card stat"', `class="card stat statbtn" data-act="${act}" title="눌러서 자세히 보기"`);
     main.innerHTML = `<div id="pushbar"></div><div class="flex between wrap"><div class="hello" style="margin:0"><img src="icons/emblem.png" alt=""><h1 class="page" style="margin:0">대시보드</h1></div>
         <select id="cls" style="width:auto;margin-bottom:18px">${classOptions(cls, '전체 반')}</select></div>
-      <div id="feeWait"></div><div id="blWait"></div><div id="schedBox"></div>
-      <a class="card" href="#/t/todo" style="display:flex;align-items:center;gap:12px;color:inherit"><span style="font-size:26px">📋</span><div style="flex:1"><b>미흡 현황</b><br><span class="small muted">반별로 숙제·재시험·점수 미입력 학생을 한눈에 보고 골라서 알림 보내기</span></div><b style="color:var(--primary)">보기 →</b></a>
-      <div class="grid stats">
-        ${sb_('stPending', pending.length + '명', '승인 대기', pending.length ? `<div class="flex" style="margin-top:8px"><button class="btn sm primary" data-act="approveAll">전체 승인</button><a class="btn sm" href="#/t/students">보기</a></div>` : '')}
-        ${stat(studs.length + '명', '학생')}
-        ${sb_('stVideo', pctStr(vd, vt), '영상 완료율')}
-        ${sb_('stHw', pctStr(ad, at), '숙제 제출률')}
-        ${sb_('stGrade', ungraded + '건', '채점 대기')}
-        ${sb_('stPush', `${studs.filter(s => state.pushUsers.has(s.id)).length}/${studs.length}`, '알림 켠 학생', `<div class="small muted">학부모 ${d.profiles.filter(p => p.role === 'parent' && state.pushUsers.has(p.id)).length}명</div>`)}
-      </div>
+      <h2 style="margin:0 0 10px">오늘 할 일 <span class="small muted" style="font-weight:400">${REC.md(todayISO())}</span></h2>
+      <div id="todoBox">${todoRows(todo, pending.length, ungraded)}</div>
+      <div id="schedBox"></div>
+      <p class="small muted" style="margin:4px 0 14px">학생 ${studs.length}명 · 🔔 알림 켠 학생 ${studs.filter(s => state.pushUsers.has(s.id)).length}명 · 학부모 ${d.profiles.filter(p => p.role === 'parent' && state.pushUsers.has(p.id)).length}명</p>
+      <details class="card"><summary style="font-weight:700">영상 진도표 · 숙제 제출표 · 테스트 점수표 <span class="small muted">(눌러서 펼치기)</span></summary><div style="margin-top:12px">
       ${usageCard(usage)}
       <div class="card"><div class="flex between wrap"><h2>영상 진도표</h2>
         <div class="flex"><span class="muted small">영상 제목을 누르면 안 본 학생이 나와요</span><button class="btn sm" data-act="csvV">엑셀로 받기</button></div></div>
@@ -2038,10 +2153,10 @@ async function tDash() {
       <div class="card"><div class="flex between wrap"><div class="flex"><h2 style="margin:0">테스트 점수표</h2>
           <select id="vcat" style="width:auto;padding:5px 8px"><option value="">모든 종류</option>${vcats.map(c => `<option ${c === vcat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
         <div class="flex"><span class="muted small">제목을 누르면 결과 없는 학생이 나와요 · ⚠️ 마감 후 수정</span><button class="btn sm" data-act="csvVo">엑셀로 받기</button></div></div>
-        <div style="margin-top:12px">${matrix(studs, vts.map(t => ({ ...t, title: shortTitle(t.title, vcat ? t.category : '') })), (s, t) => cellVo(d, s, t), 'missVo')}</div></div>`;
+        <div style="margin-top:12px">${matrix(studs, vts.map(t => ({ ...t, title: shortTitle(t.title, vcat ? t.category : '') })), (s, t) => cellVo(d, s, t), 'missVo')}</div></div></div></details>`;
     document.getElementById('cls').onchange = e => { cls = e.target.value; sessionStorage.setItem('dashClass', cls); draw(); };
     document.getElementById('vcat').onchange = e => { vcat = e.target.value; sessionStorage.setItem('dashCat', vcat); draw(); };
-    blWaitCard(main.querySelector('#blWait')); schedCard(main.querySelector('#schedBox')); feeWaitCard(main.querySelector('#feeWait'));
+    schedCard(main.querySelector('#schedBox'));
     main.onclick = async e => {
       const b = e.target.closest('[data-act]'); if (!b) return;
       const act = b.dataset.act, id = b.dataset.id;
@@ -2055,7 +2170,7 @@ async function tDash() {
         <div class="flex" style="margin-top:10px"><button class="btn" data-close>닫기</button></div>`);
         m.addEventListener('click', ev => { const x = ev.target.closest('[data-act]'); if (x) { m.remove(); main.onclick({ target: x }); } }); };
       const line = (l, r, href) => `<div class="flex between" style="gap:8px;padding:8px 0;border-bottom:1px solid var(--line)"><span>${l}</span>${href ? `<a class="btn sm" href="${href}" data-close>${r}</a>` : `<span class="small muted">${r}</span>`}</div>`;
-      if (act === 'stPending') listModal(`승인 대기 ${pending.length}명`, pending.map(p => line(`<b>${esc(p.full_name || p.email)}</b> <span class="small muted">${p.role === 'parent' ? '학부모' : esc(className(p.class_id) || '반 없음')}</span>`, '학생 관리', '#/t/students')));
+      if (act === 'stPending') return approveModal(pending);
       if (act === 'stGrade') listModal(`채점 대기 ${waitList.length}건`, waitList.sort((p, r) => new Date(p.x.submitted_at) - new Date(r.x.submitted_at))
         .map(w => line(`<b>${esc(w.s.full_name)}</b> · ${esc(w.a.title)}<br><span class="small muted">${fmtDate(w.x.submitted_at)} 제출</span>`, '채점하기', '#/t/assignment/' + w.a.id)));
       if (act === 'stVideo') listModal('영상별 시청 완료', vids.slice().reverse().map(v => { const tg = studs.filter(s => isTarget(v, s)), n = tg.filter(s => d.prog[key(s.id, v.id)]?.completed).length;
@@ -2160,6 +2275,29 @@ async function tStudents() {
   draw();
 }
 
+// 👤 학생 한 명 모아보기: 최근 수업 · 남은 것 · 교재비 · 질문 · 학부모
+async function student360(id, s, box) {
+  if (!box) return;
+  const [ros, qs] = await Promise.all([q(sb.from('roster').select('*').eq('profile_id', id)), q(sb.from('questions').select('id,status,created_at,title').eq('user_id', id).order('created_at', { ascending: false })).catch(() => [])]);
+  const r = ros.find(x => x.class_id === s.class_id) || ros[0];
+  let recent = '', left = [], fees = [];
+  if (r) {
+    const B = await loadClassBook(r.class_id), rec = B.recOf(r.id), today = todayISO();
+    const past = B.days.filter(x => x.day && x.day <= today).sort((a, b) => b.day.localeCompare(a.day));
+    recent = past.slice(0, 3).map(x => { const its = REC.items(x, rec(x), B.S);
+      return `<tr><td style="white-space:nowrap"><b>${REC.md(x.day)}</b></td><td class="small">${its.length ? its.map(it => it.bad ? `<span style="color:var(--bad)">${esc(it.name)} ${esc(it.short)}</span>` : `${esc(it.name)} ${esc(it.short)}`).join(' · ') : '<span class="muted">기록 없음</span>'}</td></tr>`; }).join('');
+    left = REC.open(B.days, rec, B.S, today).map(it => it.todo || it.name).filter(Boolean);
+    fees = await q(sb.from('fee_items').select('pay_status,paid_at,pay_role,fee:fee_id(title,amount)').eq('roster_id', r.id)).catch(() => []);
+  }
+  const pars = state.parentsByStudent[id] || [];
+  const qOpen = qs.filter(x => ['open', 'confused'].includes(x.status));
+  box.innerHTML = `<div class="card"><div class="flex between wrap"><b>👤 한눈에 보기</b><span class="small muted">${esc(className(s.class_id) || '')}${r?.memo ? ' · ' + esc(r.memo) : ''}</span></div>
+    <p class="small" style="margin:6px 0 0">학부모: ${pars.length ? pars.map(p => `${esc(p.full_name)} ${esc(p.phone || '')}${state.pushUsers?.has(p.id) ? ' 🔔' : ' 🔕'}`).join(', ') : `<span style="color:var(--bad)">미연결</span>${r?.parent_phone ? ' · 명단 번호 ' + esc(r.parent_phone) : ''}`}</p>
+    ${recent ? `<p class="small muted" style="margin:10px 0 2px">최근 수업</p><table>${recent}</table>` : ''}
+    <p class="small muted" style="margin:10px 0 2px">지금 남은 것</p><div>${left.length ? left.slice(0, 6).map(x => `<span class="badge bad" style="margin:2px 4px 2px 0">${esc(x)}</span>`).join('') : '<span class="small">없어요 ✓</span>'}</div>
+    ${fees.length ? `<p class="small muted" style="margin:10px 0 2px">교재비</p>${fees.map(f => `<div class="small">${esc(f.fee?.title || '')} · ${f.pay_status === 'refunded' ? badge('환불됨') : f.paid_at || f.pay_status === 'paid' ? badge(`결제 완료${f.pay_role ? ` (${f.pay_role === 'parent' ? '학부모' : '학생'})` : ''}`, 'ok') : f.pay_status === 'bank_wait' ? badge('입금 확인 대기', 'warn') : badge('미납', 'bad')}</div>`).join('')}` : ''}
+    <p class="small muted" style="margin:10px 0 2px">질문</p><div class="small">${qs.length ? `${qs.length}개${qOpen.length ? ` · <a href="#/t/qna/${qOpen[0].id}" style="color:var(--bad)">답변 대기 ${qOpen.length}개 →</a>` : ' · 모두 답변함 ✓'}` : '없어요'}</div></div>`;
+}
 async function tStudent(id) {
   const main = layout('/t/students');
   const d = await loadTeacherData();
@@ -2168,9 +2306,10 @@ async function tStudent(id) {
   if (s.role === 'parent') return tParentDetail(main, s);
   const note = await q(sb.from('student_notes').select('*').eq('student_id', id).maybeSingle());
   const vs = d.videos.filter(v => v.published && isTarget(v, s)), as = d.assignments.filter(a => isTarget(a, s));
-  main.innerHTML = `<a href="#/t/students" class="back">← 학생 목록</a>
+  main.innerHTML = `<a href="#" class="back" onclick="history.length > 1 ? history.back() : (location.hash = '/t/students'); return false">← 뒤로</a>
     <div class="flex between wrap"><h1 class="page">${esc(s.full_name || '(이름 없음)')}</h1>
       <div class="flex">${s.role === 'teacher' ? badge('선생님', 'blue') : s.role === 'assistant' ? badge('조교', 'blue') : `<a class="btn sm primary" href="#/t/report/${s.id}">📊 성적표</a>`}${badge({ pending: '승인 대기', approved: '승인됨', rejected: '거절됨' }[s.status], s.status === 'approved' ? 'ok' : 'warn')}</div></div>
+    <div id="s360"></div>
     <div class="grid stats">
       ${stat(`${vs.filter(v => d.prog[key(id, v.id)]?.completed).length} / ${vs.length}`, '완료한 영상')}
       ${stat(`${as.filter(a => d.sub[key(id, a.id)]).length} / ${as.length}`, '제출한 숙제')}
@@ -2194,6 +2333,7 @@ async function tStudent(id) {
     <div class="card"><h2>숙제</h2>${as.length ? as.map(a => assignRow(a, d.sub[key(id, a.id)], '#/t/assignment/' + a.id)).join('') : empty('해당 숙제가 없어요')}</div>
     ${(() => { const vt = d.vtests.filter(t => isTarget(t, s) && new Date(t.open_at) <= Date.now()).reverse();
       return `<div class="card"><h2>테스트</h2>${vt.length ? vt.map(t => vocabRow(t, d.voc[key(id, t.id)], '#/t/vocab/' + t.id)).join('') : empty('해당 테스트가 없어요')}</div>`; })()}`;
+  if (s.role === 'student') student360(id, s, main.querySelector('#s360')).catch(e => console.error(e));
   document.getElementById('save').onclick = async e => {
     busy(e.target, true);
     try {
@@ -2318,8 +2458,12 @@ async function tVideos() {
         <label id="fl" style="display:none">영상 파일 <span class="muted">(Supabase 무료 요금제는 파일당 50MB까지)</span><input type="file" name="file" accept="video/*"></label>
         <button class="btn primary">올리기</button></form></details></div>
     <div class="card tbl-wrap">${d.videos.length ? `<table><thead><tr><th>제목</th><th>대상</th><th>형식</th><th>완료 학생</th><th>공개</th><th></th></tr></thead><tbody>
-      ${d.videos.slice().reverse().map(v => { const t = d.approved.filter(s => isTarget(v, s)), done = t.filter(s => d.prog[key(s.id, v.id)]?.completed).length;
-        return `<tr><td><a href="#/t/video/${v.id}"><b>${esc(v.title)}</b></a>${v.no_skip ? ' 🔒' : ''}${v.group_id ? ' ' + badge('묶음', 'blue') : ''}</td><td>${esc(className(v.class_id) || '모든 반')}</td>
+      ${d.videos.slice().sort((a, b) => new Date(b.created_at) - new Date(a.created_at) || (a.part || 0) - (b.part || 0)).map(v => { const t = d.approved.filter(s => isTarget(v, s)), done = t.filter(s => d.prog[key(s.id, v.id)]?.completed).length;
+        const first = !v.group_id || v.part === Math.min(...d.videos.filter(x => x.group_id === v.group_id).map(x => x.part || 0));
+        const n = v.group_id ? d.videos.filter(x => x.group_id === v.group_id).length : 1;
+        return `<tr${v.group_id && !first ? ' class="vpart"' : ''}><td>${!v.group_id ? `<a href="#/t/video/${v.id}"><b>${esc(v.title)}</b></a>` : first
+          ? `<b>${esc(groupTitle(v.title))}</b> <span class="small muted">${n}개</span><br><a href="#/t/video/${v.id}" class="small">${v.part}번 영상</a>`
+          : `<a href="#/t/video/${v.id}" class="small" style="padding-left:12px">└ ${v.part}번 영상</a>`}${v.no_skip ? ' 🔒' : ''}</td><td>${esc(className(v.class_id) || '모든 반')}</td>
           <td>${v.source === 'youtube' ? '유튜브' : '파일'}</td>
           <td><button class="linkbtn" data-act="miss" data-id="${v.id}" style="font-size:14px">${done} / ${t.length}명</button></td>
           <td><input type="checkbox" data-act="pub" data-id="${v.id}" ${v.published ? 'checked' : ''}></td>
@@ -2407,6 +2551,7 @@ function assignForm(a = {}, videos = []) {
     <label class="full">내용 / 안내<textarea name="description">${esc(a.description || '')}</textarea></label>
     <label>대상 반<select name="class_id">${classOptions(a.class_id, '모든 반')}</select></label>
     <label>마감일 <span class="muted">(선택)</span><input type="datetime-local" name="due_at" value="${toLocalInput(a.due_at)}"></label>
+    <label>사진 장수 <span class="muted">(선택 · 학생이 올려야 하는 사진 수)</span><input type="number" name="photos_needed" min="1" max="60" inputmode="numeric" value="${a.photos_needed || ''}" placeholder="예: 14"></label>
     <label>연결할 영상 <span class="muted">(선택)</span><select name="video_id"><option value="">없음</option>
       ${videos.map(v => `<option value="${v.id}" ${v.id === a.video_id ? 'selected' : ''}>${esc(v.title)}</option>`).join('')}</select></label>
     <label>첨부파일 <span class="muted">(선택${a.file_name ? ', 현재: ' + esc(a.file_name) : ''})</span><input type="file" name="file"></label>
@@ -2414,7 +2559,8 @@ function assignForm(a = {}, videos = []) {
 }
 async function saveAssignment(f, existing) {
   const row = { title: f.title.value.trim(), description: f.description.value.trim() || null, class_id: f.class_id.value || null,
-                due_at: f.due_at.value ? new Date(f.due_at.value).toISOString() : null, video_id: f.video_id.value || null, lock_after_due: f.lock_after_due.checked };
+                due_at: f.due_at.value ? new Date(f.due_at.value).toISOString() : null, video_id: f.video_id.value || null, lock_after_due: f.lock_after_due.checked,
+                photos_needed: f.photos_needed && f.photos_needed.value ? Math.max(1, Math.min(60, +f.photos_needed.value)) : null };
   const file = f.file.files[0];
   if (file) {
     row.file_path = `${crypto.randomUUID()}.${fileExt(file.name)}`; row.file_name = file.name;
@@ -2557,6 +2703,16 @@ const REC = (() => {
     const nums = rec?.[t + '_wrong'] || [], map = areaMap(day[t + '_areas']);
     return [...new Set(nums.map(n => map[n]).filter(Boolean))];
   }
+  // 영역별 틀린 개수 "문법 2개 · 문학 1개" (영역표 순서대로)
+  function wrongAreaCounts(day, rec, t) {
+    const nums = rec?.[t + '_wrong'] || [], map = areaMap(day[t + '_areas']), c = {};
+    nums.forEach(n => { if (map[n]) c[map[n]] = (c[map[n]] || 0) + 1; });
+    const order = [...new Set(Object.keys(map).sort((a, b) => a - b).map(k => map[k]))];
+    return order.filter(a => c[a]).map(a => `${a} ${c[a]}개`).join(' · ');
+  }
+  // 반 평균·등수에 쓰는 값: 틀린 개수 방식은 -개수(적게 틀릴수록 높음), 점수 방식은 점수
+  const scoreVal = (mode, v) => (v = num(v)) == null ? null : (mode === 'wrong' || mode === 'recwrong') ? -Math.abs(v) : v;
+  const rankable = (day, t) => ['record', 'recwrong'].includes(day[t + '_mode']) || /모고|모의고사|어휘|실력/.test(day[t + '_name'] || '');
   // 한 사람의 한 수업일 항목들
   function items(day, rec, S) {
     const out = [], hwCut = +S.hw_cut || 70, defCut = +S.default_cut || 4;
@@ -2587,10 +2743,18 @@ const REC = (() => {
       const label = /테스트|시험|모의고사|모고/.test(name) ? name : `${name} 테스트`, sc = mode === 'score' || mode === 'record';
       let text, short;
       if (j === 'pass') { text = mode === 'take' ? '응시' : sc ? `${+val}점 통과` : `통과(${wrongTxt(val)})`; short = sc ? `통과(${+val}점)` : `통과(${wrongTxt(val)})`; }
-      else if (j === 'record') { const w = mode === 'recwrong'; const ar = wrongAreas(day, rec, t);
-        text = w ? `${wrongTxt(val)}${ar.length ? ` (오답 영역: ${ar.join(', ')})` : ''}` : `${+val}점`; short = w ? wrongTxt(val) : `${+val}점`; }
+      else if (j === 'record') { const w = mode === 'recwrong';
+        text = w ? wrongTxt(val) : `${+val}점`; short = w ? wrongTxt(val) : `${+val}점`; }
       else if (j === 'fail') { text = `${sc ? `${+val}점 불통과` : `불통과(${wrongTxt(val)})`} → ${done ? '재시험 통과' : '재시험 필요'}`; short = sc ? `불통과(${+val}점)` : `불통과(${wrongTxt(val)})`; }
       else { text = `미응시 → ${done ? '응시 후 통과' : '응시 필요'}`; short = '미응시'; }
+      // 오답 영역(영역별 개수) · 반 평균 · 등수 — 주간 문자에만 (day._avg는 문자 만들 때만 붙어요)
+      if (['pass', 'fail', 'record'].includes(j) && mode !== 'take') {
+        const ac = wrongAreaCounts(day, rec, t); if (ac) text += `\n  └ 오답 영역: ${ac}`;
+        const av = day._avg?.[t], my = scoreVal(mode, val);
+        if (av && av.n >= 2) { const isW = mode === 'wrong' || mode === 'recwrong';
+          const rk = rankable(day, t) && my != null ? ` · ${1 + av.vals.filter(v => v > my).length}등 / ${av.n}명` : ` (응시 ${av.n}명)`;
+          text += `\n  └ 반 평균 ${isW ? `-${Math.abs(av.avg).toFixed(1)}개` : `${av.avg.toFixed(1)}점`}${rk}`; }
+      }
       out.push({ key: t, kind: 'test', name, j, bad: j === 'fail' || j === 'absent', done: done || null, line: `· ${label}: ${text}`,
         todo: j === 'fail' ? `${label} 재시험` : `${label} 응시`, doneTxt: j === 'fail' ? `${label} 재응시 후 통과` : `${label} 응시 후 통과`, short });
     }
@@ -2667,7 +2831,7 @@ const REC = (() => {
     return [...new Set(out)];
   }
   const statusFromRate = (rate, cut) => rate == null ? null : rate === 0 ? '미제출' : rate >= 100 ? '완벽' : rate < cut ? '미흡' : '제출';
-  return { parseItems, statusFromRate, hwJudge, testJudge, items, weekly, monthly, open, md, areaMap };
+  return { parseItems, statusFromRate, hwJudge, testJudge, items, weekly, monthly, open, md, areaMap, scoreVal, wrongAreaCounts };
 })();
 
 /* =====================================================================
@@ -2803,7 +2967,7 @@ function messageModal(r, msg, opts = {}) {
     toast(`학부모 ${data.students?.users ?? pushable.length}명에게 알림을 보냈어요`); mark();
   });
 }
-const recTabs = (cid, on) => `<div class="flex wrap" style="margin-bottom:14px;gap:6px">${[['', '수업일'], ['black', '블랙리스트'], ['month', '월간 요약'], ['fees', '교재비'], ['roster', '명단']]
+const recTabs = (cid, on) => `<div class="flex wrap" style="margin-bottom:14px;gap:6px">${[['', '수업일'], ['black', '블랙리스트'], ['month', '월간 요약'], ['fees', '교재비']]
   .map(([k, l]) => `<a class="btn sm ${on === k ? 'primary' : ''}" href="#/t/records/${cid}${k ? '/' + k : ''}">${l}</a>`).join('')}</div>`;
 
 async function tRecords(cid, sub, extra, extra2) {
@@ -2824,7 +2988,7 @@ async function tRecords(cid, sub, extra, extra2) {
   if (sub === 'black') return recBlack(main, head, cls, B);
   if (sub === 'fees') return recFees(main, head, cls, B, extra);
   if (sub === 'month') return recMonth(main, head, cls, B, extra);
-  if (sub === 'roster') return recRoster(main, head, cls, B);
+  if (sub === 'roster') { location.hash = '/t/roster/' + cls.id + '/edit'; return; }
   return recDays(main, head, cls, B);
 }
 
@@ -2948,7 +3112,43 @@ function recDay(main, head, cls, B, dayId) {
         ${d.hw1 ? `<th>${esc(trunc(d.hw1_sms || d.hw1, 14))}</th><th>달성률%</th><th>해결일</th>` : ''}${hasHw2 ? `<th>${esc(trunc(d.hw2, 14))}</th><th>달성률%</th><th>해결일</th>` : ''}
         ${T.map(t => `<th>${esc(d[t + '_name'])}</th><th>통과일</th>`).join('')}<th>판정</th><th>메모</th><th></th></tr></thead>
         <tbody>${people.map(rowHTML).join('')}</tbody></table></div></div>
+    <div id="areaBox"></div>
+    ${d.day ? (() => { const nd = B.days.filter(x => x.day && x.day > d.day).sort((a, b) => a.day.localeCompare(b.day))[0];
+      const ndDay = nd?.day || (() => { const x = new Date(d.day + 'T12:00:00'); x.setDate(x.getDate() + 7); return x.toISOString().slice(0, 10); })();
+      const wd = '일월화수목금토'[new Date(ndDay + 'T12:00:00').getDay()];
+      return `<div class="card" id="nexthw"><h2 style="margin:0 0 4px">📚 다음 주 숙제</h2><p class="small muted" style="margin:0 0 10px">→ ${REC.md(ndDay)} (${wd}) 수업에 들어가요${nd ? '' : ' (저장하면 이 수업일이 새로 생겨요)'} · 오늘 수업이 끝나면(시작 + 3시간 30분) 학생 앱에 보이고 알림이 가요</p>
+        <div class="form-grid"><label>숙제 1<input id="nh1" value="${esc(nd?.hw1 || '')}" placeholder="예: 송모 1회 풀고 분석"></label><label>숙제 2 <span class="muted">(선택)</span><input id="nh2" value="${esc(nd?.hw2 || '')}" placeholder="예: 어휘 테스트 1회 준비"></label></div>
+        <div class="flex wrap" style="gap:8px"><button class="btn primary sm" id="nhsave">저장</button>${nd ? `<a class="btn sm" href="#/t/records/${cls.id}/day/${nd.id}">사진 제출·검사 방식 자세히 →</a>` : ''}</div></div>`; })() : ''}
     ${d.t1_quiz || d.t2_quiz ? '<div class="card" id="qatt"><h2>앱 재시험 기록</h2><p class="muted small">불러오는 중…</p></div>' : ''}`;
+
+  // 📊 반 전체 오답 분석 (선생님 화면에만): 영역별 평균 틀린 개수 · 많이 틀린 문제
+  const drawAreas = () => { const box = main.querySelector('#areaBox'); if (!box) return;
+    box.innerHTML = ['t1', 't2'].filter(t => d[t + '_areas']).map(t => {
+      const map = REC.areaMap(d[t + '_areas']), recs = B.roster.filter(r => r.status === '재원').map(r => B.rm[d.id + '|' + r.id]).filter(x => x && Array.isArray(x[t + '_wrong']) && !x[t + '_flag']);
+      if (!recs.length) return '';
+      const qn = {}, an = {}; recs.forEach(x => x[t + '_wrong'].forEach(n => { qn[n] = (qn[n] || 0) + 1; if (map[n]) an[map[n]] = (an[map[n]] || 0) + 1; }));
+      const areas = [...new Set(Object.keys(map).sort((a, b) => a - b).map(k => map[k]))], top = Object.entries(qn).sort((a, b) => b[1] - a[1]).slice(0, 5);
+      const worst = areas.slice().sort((a, b) => (an[b] || 0) - (an[a] || 0))[0];
+      return `<div class="card"><h2 style="margin:0 0 4px">📊 ${esc(d[t + '_name'] || '테스트')} 반 전체 오답 분석</h2><p class="small muted" style="margin:0 0 8px">번호 입력 ${recs.length}명 기준 · 선생님 화면에만 보여요</p>
+        <table><tr><th>영역</th><th>1인 평균</th></tr>${areas.map(a => `<tr${a === worst && an[a] ? ' style="background:var(--bad-weak)"' : ''}><td>${esc(a)}</td><td>${((an[a] || 0) / recs.length).toFixed(1)}개</td></tr>`).join('')}</table>
+        ${top.length ? `<p class="small" style="margin:10px 0 0"><b>많이 틀린 문제</b> ${top.map(([n, c]) => `${n}번(${c}명)`).join(' · ')}</p>` : ''}</div>`; }).join(''); };
+  drawAreas();
+  main.addEventListener('change', e => { if (e.target.closest('[data-k$="_wrong"]')) setTimeout(drawAreas, 1800); });
+
+  // 📚 다음 주 숙제: 다음 수업일의 숙제①② 이름을 여기서 바로 적어요
+  main.querySelector('#nhsave')?.addEventListener('click', async e => {
+    const btn = e.target, h1 = main.querySelector('#nh1').value.trim(), h2 = main.querySelector('#nh2').value.trim() || null;
+    if (!h1) return toast('숙제 1을 적어 주세요', 'err');
+    const nd = B.days.filter(x => x.day && x.day > d.day).sort((a, b) => a.day.localeCompare(b.day))[0];
+    busy(btn, true);
+    try {
+      if (nd) await q(sb.from('class_days').update({ hw1: h1, hw2: h2 }).eq('id', nd.id));
+      else { const x = new Date(d.day + 'T12:00:00'); x.setDate(x.getDate() + 7); const day = x.toISOString().slice(0, 10);
+        const row = { class_id: cls.id, day, hw1: h1, hw2: h2, hw_due: dueFromStart(day, cls) };
+        await q(sb.from('class_days').insert(row)); }
+      toast(`${nd ? REC.md(nd.day) : '다음'} 수업 숙제를 저장했어요`); route();
+    } catch (err) { busy(btn, false); }
+  });
 
   // 앱 재시험 기록
   if (d.t1_quiz || d.t2_quiz) q(sb.from('quiz_attempts').select('*').eq('day_id', d.id).order('started_at')).then(async at => {
@@ -3059,7 +3259,7 @@ function recDay(main, head, cls, B, dayId) {
       if ((k === 'rate' || k === 'hw2_rate') && val != null) val = Math.max(0, Math.min(100, val));
       o[k] = val; });
     // 틀린 번호를 적으면 틀린 개수(-n)도 자동으로
-    for (const t of ['t1', 't2']) if (Array.isArray(o[t + '_wrong'])) { o[t] = -o[t + '_wrong'].length; const inp = tr.querySelector(`[data-k="${t}"]`); if (inp) inp.value = o[t]; }
+    for (const t of ['t1', 't2']) if (Array.isArray(o[t + '_wrong']) && ['wrong', 'recwrong'].includes(d[t + '_mode'])) { o[t] = -o[t + '_wrong'].length; const inp = tr.querySelector(`[data-k="${t}"]`); if (inp) inp.value = o[t]; }
     return o; };
   const save = async tr => {
     const rid = tr.dataset.r, o = collect(tr), cur = B.rm[d.id + '|' + rid];
@@ -3079,7 +3279,13 @@ function recDay(main, head, cls, B, dayId) {
   // 문자 · 알림
   let parentsP = null;
   const getParents = () => parentsP ||= loadParentsByRoster(B.roster);
-  const weeklyOf = r => REC.weekly(r, d, B.days, B.recOf(r.id), B.S);
+  // 기록만 하는 테스트(틀린 개수·점수)는 반 평균을 문자에 붙여요 (결석·미응시 빼고)
+  const dayAvg = () => { const o = {};
+    for (const t of ['t1', 't2']) { const mode = d[t + '_mode']; if (!['recwrong', 'record', 'score', 'wrong'].includes(mode)) continue;
+      const vals = B.roster.filter(r => r.status === '재원').map(r => B.eff(d, r)).filter(x => x && x[t] != null && x[t] !== '' && !isNaN(+x[t]) && !x[t + '_flag']).map(x => REC.scoreVal(mode, x[t]));
+      if (vals.length) o[t] = { avg: vals.reduce((a, b) => a + b, 0) / vals.length, n: vals.length, vals }; }
+    return o; };
+  const weeklyOf = r => { d._avg = dayAvg(); return REC.weekly(r, d, B.days, B.recOf(r.id), B.S); };
   const pushText = (r, w) => ({ title: `${r.name} 학생 ${REC.md(d.day)} 수업 결과`,
     body: `${w.items.map(x => x.short).join(' · ') || '수업 결과가 올라왔어요'}${w.open ? ` · 미완료 ${w.open}건` : ''} (눌러서 자세히 보기)` });
   main.querySelector('tbody').addEventListener('click', async e => {
@@ -3287,12 +3493,84 @@ function recMonth(main, head, cls, B, ym) {
   });
 }
 
+// 👥 학생 명단 (메뉴): 다 된 학생은 이름만, 확인할 것만 빨간색 · 줄마다 🔔
+async function tRoster(cid, mode) {
+  const main = layout('/t/roster');
+  const classes = state.classes;
+  if (!classes.length) { main.innerHTML = `<h1 class="page">학생 명단</h1><div class="card">${empty('먼저 반 관리에서 반을 만들어 주세요.')}</div>`; return; }
+  if (!cid || !classes.find(c => c.id === cid)) { let last = null; try { last = localStorage.getItem('recClass'); } catch (e) {}
+    location.hash = '/t/roster/' + (classes.find(c => c.id === last) ? last : classes[0].id); return; }
+  try { localStorage.setItem('recClass', cid); } catch (e) {}
+  const cls = classes.find(c => c.id === cid);
+  const head = `<h1 class="page">학생 명단</h1><div class="flex wrap" style="gap:6px;margin-bottom:12px">${classes.map(c => `<a class="btn ${c.id === cid ? 'primary' : ''}" href="#/t/roster/${c.id}${mode ? '/' + mode : ''}">${esc(c.name)}</a>`).join('')}</div>`;
+  if (mode === 'edit') { const B = await loadClassBook(cid); return recRoster(main, head, cls, B); }
+  const [roster, joined] = await Promise.all([
+    q(sb.from('roster').select('*').eq('class_id', cid).order('sort').order('name')),
+    q(sb.from('profiles').select('id,full_name,phone,class_id,status,created_at').eq('role', 'student').eq('class_id', cid).neq('status', 'rejected'))]);
+  const active = roster.filter(r => r.status === '재원'), linked = new Set(roster.map(r => r.profile_id).filter(Boolean));
+  const extra = joined.filter(p => !linked.has(p.id)), pm = Object.fromEntries(joined.map(p => [p.id, p]));
+  const [par, subs] = await Promise.all([loadParentsByRoster(active), q(sb.from('push_subscriptions').select('user_id').in('user_id', active.map(r => r.profile_id).filter(Boolean))).catch(() => [])]);
+  state.pushUsers = new Set([...(state.pushUsers || []), ...subs.map(x => x.user_id)]);
+  state.parentsByStudent = state.parentsByStudent || {};
+  active.forEach(r => { if (r.profile_id) state.parentsByStudent[r.profile_id] = par[r.id] || []; });
+  const issues = r => [!r.profile_id && '학생 미가입', r.profile_id && pm[r.profile_id] && pm[r.profile_id].status !== 'approved' && '학생 승인 대기', !(par[r.id] || []).length && '학부모 미연결'].filter(Boolean);
+  const nIssue = active.filter(r => issues(r).length).length, free = active.filter(r => !r.profile_id);
+  const sel = new Set();
+  main.innerHTML = head + `
+    ${extra.length ? `<div class="card" style="border:2px solid var(--bad)"><b>⚠️ 명단에 없는 가입자 ${extra.length}명</b><div class="small muted">반 코드로 가입했지만 명단에 없어요</div>
+      ${extra.map(p => `<div class="flex between" style="gap:8px;padding:8px 0;border-bottom:1px solid var(--line)"><span><b>${esc(p.full_name || '')}</b> <span class="small muted">${fmtDate(p.created_at, false)} 가입${p.status !== 'approved' ? ' · 승인 대기' : ''}</span></span>
+        <span class="flex" style="gap:6px">${free.length ? `<button class="btn sm" data-xlink="${p.id}">연결</button>` : ''}<button class="btn sm danger" data-xout="${p.id}">빼기</button></span></div>`).join('')}</div>` : ''}
+    <div class="card"><div class="flex between" style="margin-bottom:4px"><b>재원 ${active.length}명</b><span class="small muted">${nIssue ? `확인 필요 ${nIssue}명` : '모두 연결됐어요 ✓'}</span></div>
+      ${active.map(r => { const is = issues(r);
+        return `<div class="flex" style="gap:10px;padding:10px 0;border-bottom:1px solid var(--line);align-items:center"><input type="checkbox" data-sel="${r.id}" style="width:auto">
+          <div style="flex:1;min-width:0"><a href="${r.profile_id ? '#/t/student/' + r.profile_id : '#/t/roster/' + cid + '/edit'}"><b>${esc(r.name)}</b></a> <span class="small muted">${esc((r.memo || '').split('·')[0].trim())}${r.mode === '인강' ? ' · 인강' : ''}</span>
+            ${is.length ? `<div style="margin-top:2px">${is.map(x => badge(x, 'bad')).join(' ')}</div>` : ''}</div>
+          <button class="btn sm" data-bell="${r.id}" title="알림 켠 사람은 앱 알림, 꺼진 사람은 문자">🔔</button></div>`; }).join('') || empty('명단이 비어 있어요')}
+      <p class="small muted" style="margin:8px 0 0">🔔 하나로: 알림 켠 사람은 앱 알림, 꺼진 사람·미가입은 문자로 보내요 · 이름을 누르면 학생 한 명 모아보기</p></div>
+    <div id="rbulk"></div>
+    <div class="card flex wrap" style="gap:8px"><a class="btn" href="#/t/roster/${cid}/edit">＋ 학생 추가 · ✏️ 명단 고치기</a><button class="btn" id="rcode">🔑 반 코드 ${esc(cls.join_code || '')}</button></div>`;
+  const toStu = r => r.profile_id ? { id: r.profile_id, full_name: r.name, class_id: cid, phone: pm[r.profile_id]?.phone } : null;
+  const phoneOf = r => [((r.memo || '').match(/학생\s*(01[0-9-\s]{8,13})/) || [])[1], r.parent_phone].filter(Boolean);
+  const send = rs => {
+    const st = rs.map(toStu).filter(Boolean), off = rs.filter(r => !r.profile_id);
+    if (st.length) return sendPushModal(st, { title: '송지희 국어', body: '' }, { offlinePhones: off.flatMap(phoneOf), offlineNames: off.map(r => r.name) });
+    quickSms(off.flatMap(phoneOf), off.map(r => r.name).join(', '));
+  };
+  const drawBulk = () => { main.querySelector('#rbulk').innerHTML = sel.size ? `<div class="bulk flex wrap"><b>${sel.size}명 선택</b><button class="btn sm primary" id="rsend">🔔 보내기</button><button class="btn sm" id="rclr">선택 해제</button></div>` : ''; };
+  main.addEventListener('change', e => { const c = e.target.closest('[data-sel]'); if (!c) return; c.checked ? sel.add(c.dataset.sel) : sel.delete(c.dataset.sel); drawBulk(); });
+  main.addEventListener('click', async e => {
+    const t = e.target;
+    if (t.closest('[data-bell]')) return send([active.find(r => r.id === t.closest('[data-bell]').dataset.bell)]);
+    if (t.id === 'rsend') return send(active.filter(r => sel.has(r.id)));
+    if (t.id === 'rclr') { sel.clear(); main.querySelectorAll('[data-sel]').forEach(c => c.checked = false); return drawBulk(); }
+    if (t.id === 'rcode') return copy(cls.join_code || '');
+    const xo = t.closest('[data-xout]'), xl = t.closest('[data-xlink]');
+    if (xo) { const p = pm[xo.dataset.xout]; if (!confirm(`${p.full_name}을(를) ${cls.name}에서 뺄까요?\n계정은 남지만 이 반의 영상·숙제·알림이 안 보여요.`)) return;
+      await q(sb.from('profiles').update({ class_id: null }).eq('id', p.id)); toast('반에서 뺐어요'); return route(); }
+    if (xl) { const p = pm[xl.dataset.xlink];
+      const m = modal(`<h2>${esc(p.full_name)} 연결</h2><label>명단의 누구인가요?<select id="xr">${free.map(r => `<option value="${r.id}">${esc(r.name)}</option>`).join('')}</select></label>
+        <div class="flex" style="gap:8px"><button class="btn primary" id="xok">연결하고 승인</button><button class="btn" data-close>닫기</button></div>`);
+      m.querySelector('#xok').onclick = async () => { await q(sb.from('roster').update({ profile_id: p.id }).eq('id', m.querySelector('#xr').value));
+        await q(sb.from('profiles').update({ status: 'approved' }).eq('id', p.id)); m.remove(); toast('연결했어요'); route(); };
+    }
+  });
+}
+// 앱이 없는 사람에게 문자 (선생님 폰의 문자 앱이 열려요)
+function quickSms(nums, who) {
+  nums = [...new Set(nums.map(n => String(n).replace(/[^0-9+]/g, '')).filter(n => n.length >= 10))];
+  if (!nums.length) return toast('문자 보낼 전화번호가 없어요', 'err');
+  const m = modal(`<h2>📱 문자 보내기</h2><p class="small muted" style="margin-top:-6px">${esc(who || '')} · 앱에 가입하지 않아서 문자로 보내요 (선생님 폰 문자 앱이 열려요)</p>
+    <label>내용<textarea id="qs" style="min-height:120px"></textarea></label><div class="flex" style="gap:8px"><button class="btn primary" id="qsgo">문자 앱 열기</button><button class="btn" data-close>닫기</button></div>`);
+  m.querySelector('#qsgo').onclick = () => { const text = `[${SITE_NAME}] ${m.querySelector('#qs').value}`;
+    if (/android|iphone|ipad/i.test(UA)) location.href = isIOS ? `sms:/open?addresses=${nums.join(',')}&body=${encodeURIComponent(text)}` : `sms:${nums.join(',')}?body=${encodeURIComponent(text)}`;
+    else { copy(`${nums.join(', ')}\n\n${text}`); toast('PC에서는 번호와 내용을 복사했어요'); } };
+}
 async function recRoster(main, head, cls, B) {
   const studs = await q(sb.from('profiles').select('id,full_name,class_id,status').eq('role', 'student').order('full_name'));
   const linked = new Set(B.roster.map(r => r.profile_id).filter(Boolean)), byId = Object.fromEntries(studs.map(s => [s.id, s]));
   const free = studs.filter(s => !linked.has(s.id) && (s.class_id === cls.id || !s.class_id));
   const sel = (k, v, opts) => `<select data-k="${k}">${opts.map(o => `<option ${o === v ? 'selected' : ''}>${o}</option>`).join('')}</select>`;
-  main.innerHTML = head + recTabs(cls.id, 'roster') + `
+  main.innerHTML = head + `<a class="back" href="#/t/roster/${cls.id}">← 학생 명단</a>
     <div class="card"><p class="small" style="margin:0">학생이 앱에 가입할 때 반 코드 <span class="code" style="font-size:14px">${esc(cls.join_code)}</span> 를 넣고 <b>명단과 똑같은 이름</b>을 쓰면 자동으로 연결되고 승인까지 돼요.
       학부모님은 자녀 연결 코드로 가입하면서 <b>명단의 학부모 번호</b>를 쓰면 자동 승인돼요.</p></div>
     <div class="card tbl-wrap"><table><thead><tr><th>이름</th><th>상태</th><th>수강</th><th>학부모 연락처</th><th>문자</th><th>앱 계정</th><th>메모</th><th></th></tr></thead><tbody>
@@ -3359,7 +3637,7 @@ async function myBookCard(profileId, who, mode) {
   const done = days.filter(d => d.day && over(d) && recOf(d)).sort((a, b) => b.day.localeCompare(a.day));
   const last = done[0];
   const lastItems = last ? REC.items(last, recOf(last), S) : [];
-  const lines = its => its.map(x => `<div class="flex between" style="padding:7px 0;border-bottom:1px solid var(--line);gap:8px"><span>${esc(x.kind === 'hw' ? '숙제 · ' + x.name : x.name + ' 테스트')}</span>
+  const lines = its => its.map(x => `<div class="flex between" style="padding:7px 0;border-bottom:1px solid var(--line);gap:8px"><span>${esc(x.kind === 'hw' ? '숙제 · ' + x.name : (/테스트|시험|모의고사|모고/.test(x.name) ? x.name : x.name + ' 테스트'))}</span>
     ${badge(esc(x.short) + (x.bad && x.done ? ' → 완료' : ''), x.bad && x.done ? 'ok' : J_CLS[x.j] || '')}</div>`).join('');
   const nextDay = days.filter(d => d.day && !over(d)).sort((a, b) => a.day.localeCompare(b.day))[0];
   const hwLine = (d, k) => { if (!d[k]) return ''; const sub = subOf(d)(k), asg = hwTargets(d, r) ? d[k + '_asg'] : null;
@@ -3520,7 +3798,7 @@ async function recFees(main, head, cls, B, feeId) {
   const fee = fees.find(f => f.id === feeId) || fees[0];
   const its = fee ? items.filter(x => x.fee_id === fee.id) : [];
   const rows = its.map(x => ({ x, r: B.rosterById[x.roster_id] })).filter(y => y.r).sort((a, b) => (!!a.x.paid_at - !!b.x.paid_at) || a.r.name.localeCompare(b.r.name));
-  const unpaid = rows.filter(y => !y.x.paid_at);
+  const unpaid = rows.filter(y => !y.x.paid_at && y.x.pay_status !== 'refunded');
   main.innerHTML = head + recTabs(cls.id, 'fees') + `
     <div class="card"><h2 style="margin-top:0">새 교재비</h2><form id="ff" class="flex wrap" style="align-items:flex-end">
       <label style="margin:0;flex:1;min-width:150px">항목<input name="title" placeholder="예: 11월 매무새 교재비" required></label>
@@ -3528,13 +3806,13 @@ async function recFees(main, head, cls, B, feeId) {
       <label class="inline" style="margin:0 0 10px"><input type="checkbox" name="online"> 💳 앱에서 결제 받기 (카드·계좌 입금)</label>
       <button class="btn primary">만들기</button></form>
       <p class="small muted" style="margin-bottom:0">재원생 전원에게 청구돼요. 낼 필요 없는 학생은 만든 뒤 '제외'를 누르면 돼요. 학부모 화면에만 보여요. <b>💳 카드 결제</b>를 켜면 학생·학부모 화면에 결제 버튼이 생기고, 둘 중 한 명만 결제할 수 있어요.</p></div>
-    ${fees.length ? `<div class="flex wrap" style="gap:6px;margin-bottom:12px">${fees.map(f => { const n = items.filter(x => x.fee_id === f.id && !x.paid_at).length;
+    ${fees.length ? `<div class="flex wrap" style="gap:6px;margin-bottom:12px">${fees.map(f => { const n = items.filter(x => x.fee_id === f.id && !x.paid_at && x.pay_status !== 'refunded').length;
       return `<a class="btn sm ${f.id === fee.id ? 'primary' : ''}" href="#/t/records/${cls.id}/fees/${f.id}">${esc(f.title)}${n ? ` · 미납 ${n}` : ' ✓'}</a>`; }).join('')}</div>
     <div class="card"><div class="flex between wrap"><h2 style="margin:0">${esc(fee.title)} <span class="muted small">${won(fee.amount)}</span>${fee.online_pay ? ' ' + badge('💳 앱 결제', 'blue') : ''}</h2>
       <span class="flex wrap" style="gap:6px"><button class="btn sm" id="fmsg">알림 문구 수정</button>${unpaid.length ? `<button class="btn sm primary" id="fpush">미납 ${unpaid.length}명 학부모에게 알림</button>` : ''}</span></div>
       <p class="small muted">낸 사람 ${rows.length - unpaid.length} / ${rows.length}명</p>
       ${rows.map(({ x, r }) => `<div class="flex between" style="padding:8px 0;border-bottom:1px solid var(--line);gap:8px">
-        <span><b>${esc(r.name)}</b> ${x.paid_at ? badge(`납부 ${REC.md(x.paid_at)}${x.pay_status === 'paid' ? ` · ${x.paid_amount ? '카드' : '계좌'}(${x.pay_role === 'parent' ? '학부모' : '학생'})` : ''}`, 'ok') : x.pay_status === 'bank_wait' ? badge(`🏦 입금 확인 대기 · ${x.pay_role === 'parent' ? '학부모' : '학생'} ${esc(x.payer_name || '')} · ${fmtDate(x.pay_started_at)}`, 'bad') : x.pay_status === 'pending' ? badge(`카드 결제 중 · ${x.pay_role === 'parent' ? '학부모' : '학생'} ${esc(x.payer_name || '')}`, 'warn') : badge('미납', 'bad')}${x.pay_status === 'refunded' ? ' ' + badge('환불됨') : ''}${x.notified_at ? ` <span class="small muted">알림 ${fmtDate(x.notified_at)}</span>` : ''}</span>
+        <span><b>${esc(r.name)}</b> ${x.pay_status === 'refunded' ? badge('환불됨') : x.paid_at ? badge(`납부 ${REC.md(x.paid_at)}${x.pay_status === 'paid' ? ` · ${x.paid_amount ? '카드' : '계좌'}(${x.pay_role === 'parent' ? '학부모' : '학생'})` : ''}`, 'ok') : x.pay_status === 'bank_wait' ? badge(`🏦 입금 확인 대기 · ${x.pay_role === 'parent' ? '학부모' : '학생'} ${esc(x.payer_name || '')} · ${fmtDate(x.pay_started_at)}`, 'bad') : x.pay_status === 'pending' ? badge(`카드 결제 중 · ${x.pay_role === 'parent' ? '학부모' : '학생'} ${esc(x.payer_name || '')}`, 'warn') : badge('미납', 'bad')}${x.notified_at ? ` <span class="small muted">알림 ${fmtDate(x.notified_at)}</span>` : ''}</span>
         <span class="flex" style="gap:6px">${['pending', 'bank_wait'].includes(x.pay_status) && !x.paid_at ? `<button class="btn sm" data-unpend="${x.id}" title="결제를 시작만 하고 끝내지 않았을 때">결제 중 풀기</button>` : ''}${x.paid_at ? `<button class="btn sm" data-unpay="${x.id}">취소</button>` : `<button class="btn sm primary" data-pay="${x.id}">✓ 냄</button>${r.parent_phone ? `<a class="btn sm" href="#" data-fsms="${x.id}">📱</a>` : ''}`}
           ${isHead() ? `<button class="btn sm" data-fdel="${x.id}">제외</button>` : ''}</span></div>`).join('') || empty('청구 대상이 없어요')}
       ${isHead() ? '<p style="margin-bottom:0"><button class="btn sm danger" id="feedel">이 교재비 삭제</button></p>' : ''}</div>` : `<div class="card">${empty('아직 교재비가 없어요')}</div>`}`;
@@ -3622,6 +3900,8 @@ async function feePayCard(profileId, who) {
   if (!items.length) return '';
   const row = x => {
     const mine = x.payer_id === uid();
+    if (x.pay_status === 'refunded') return `<div class="feerow"><span><b>${esc(x.fee.title)}</b> · ${won(x.fee.amount)}</span><span>${badge('환불 완료')}</span></div>
+      <p class="small muted" style="margin:4px 0 0">카드사 일정에 따라 3~7일 안에 완료됩니다.</p>`;
     if (x.paid_at || x.pay_status === 'paid') return `<div class="feerow"><span><b>${esc(x.fee.title)}</b> · ${won(x.fee.amount)}</span><span>${badge(`결제 완료 ✓ (${x.pay_role === 'parent' ? '학부모' : x.pay_role === 'student' ? '학생' : '현장'})`, 'ok')}</span></div>`;
     if (x.pay_status === 'bank_wait') return `<div class="feerow"><span><b>${esc(x.fee.title)}</b> · ${won(x.fee.amount)}</span><span>${badge(`입금 확인 중 (${x.pay_role === 'parent' ? '학부모' : '학생'})`, 'warn')}</span></div>
       <p class="small muted" style="margin:4px 0 0">입금이 확인되면 '결제 완료'로 바뀝니다.${mine ? ' <a href="#" data-feebank="' + x.id + '">계좌 다시 보기</a>' : ''}</p>`;
@@ -3630,7 +3910,7 @@ async function feePayCard(profileId, who) {
     return `<div class="feerow"><span><b>${esc(x.fee.title)}</b> · ${won(x.fee.amount)}${x.pay_status === 'pending' ? ` ${badge('결제 진행 중', 'warn')}` : ''}</span>
       <button class="btn primary" data-feepay="${x.id}">💳 ${x.pay_status === 'pending' ? '결제창 다시 열기' : '결제하기'}</button></div>`;
   };
-  const open = items.some(x => !x.paid_at && x.pay_status !== 'paid' && x.pay_status !== 'bank_wait');
+  const open = items.some(x => !x.paid_at && !['paid', 'bank_wait', 'refunded'].includes(x.pay_status));
   return `<div class="card" style="${open ? 'border:2px solid var(--primary)' : ''}"><h2 style="margin-top:0">📚 교재비</h2>${items.map(row).join('')}
     ${open ? `<label class="inline small" style="margin:10px 0 0"><input type="checkbox" data-feeagree> <a href="#" data-feeterms>판매·환불 안내와 개인정보 처리</a>를 확인했어요</label>
       <p class="small muted" style="margin:6px 0 0">학부모님과 학생 중 한 명만 결제하면 됩니다. 교재는 수업 시간에 나누어 드립니다.</p>` : ''}</div>`;
