@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>수강 신청 · 송지희 국어</title>
+<meta name="description" content="송지희 국어 온라인 강좌 수강 신청">
+<meta property="og:title" content="송지희 국어 수강 신청">
+<meta property="og:description" content="글자가 아닌 글을 읽는 송지희 국어 · 온라인 강좌 신청과 결제">
+<meta property="og:image" content="https://readingtext.netlify.app/icons/icon-512.png">
+<link rel="icon" type="image/png" href="icons/favicon.png">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<style>
+:root{--bg:#f7f5f0;--card:#fff;--text:#1b2230;--muted:#6b7385;--line:#e4e7ee;--primary:#2f5d50;--primary-weak:#e8f1ed;--ok:#0f9d58;--ok-weak:#e6f6ed;--bad:#d93f45;--bad-weak:#fdeceb;--r:14px}
+*{box-sizing:border-box}
+html{background:var(--bg)}
+body{margin:0;font-family:Pretendard,-apple-system,BlinkMacSystemFont,system-ui,sans-serif;background:var(--bg);color:var(--text);font-size:16px;line-height:1.55;-webkit-font-smoothing:antialiased}
+a{color:var(--primary)}
+.wrap{max-width:460px;margin:0 auto;padding:22px 16px 40px}
+.top{display:flex;align-items:center;gap:10px;margin-bottom:18px}
+.top img{width:40px;height:40px}
+.top b{font-size:18px}.top span{display:block;font-size:13px;color:var(--muted)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:20px}
+h1{font-size:21px;line-height:1.3;margin:0 0 14px}
+.step{font-size:13px;color:var(--primary);font-weight:600;margin:0 0 4px}
+.choice{display:block;width:100%;text-align:left;background:none;border:1.5px solid var(--line);border-radius:12px;padding:14px 16px;margin:0 0 10px;font:inherit;color:inherit;cursor:pointer;min-height:48px}
+.choice:hover,.choice:focus-visible{border-color:var(--primary);outline:none}
+.choice.on{border-color:var(--primary);background:var(--primary-weak)}
+.choice b{display:block;font-size:17px}.choice span{font-size:14px;color:var(--muted)}
+.choice .price{float:right;font-weight:700;color:var(--text);font-size:16px;white-space:nowrap;margin-left:8px}
+label{display:block;font-size:14px;font-weight:600;margin:14px 0 6px}
+label small{font-weight:400;color:var(--muted)}
+input[type=text],input[type=tel],input[type=email],input[type=password]{width:100%;font:inherit;font-size:16px;padding:12px 14px;border:1.5px solid var(--line);border-radius:10px;background:#fff;color:inherit;min-height:48px}
+input:focus{outline:2px solid var(--primary);outline-offset:0;border-color:var(--primary)}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.seg button{font:inherit;padding:12px;border-radius:10px;border:1.5px solid var(--line);background:#fff;color:inherit;cursor:pointer;min-height:48px}
+.seg button.on{border-color:var(--primary);background:var(--primary-weak);font-weight:700}
+.agree{display:flex;gap:10px;align-items:flex-start;font-size:14px;margin:18px 0 4px}
+.agree input{width:20px;height:20px;margin-top:2px;accent-color:var(--primary);flex:none}
+.btn{display:block;width:100%;margin-top:16px;font:inherit;font-weight:700;font-size:17px;padding:14px;border:0;border-radius:12px;background:var(--primary);color:#fff;cursor:pointer;min-height:52px;text-align:center;text-decoration:none}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.ghost{display:block;width:100%;margin-top:8px;font:inherit;font-size:14px;padding:10px;border:0;background:none;color:var(--muted);cursor:pointer;min-height:44px}
+.sum{display:flex;justify-content:space-between;gap:10px;border-top:1px dashed var(--line);padding-top:12px;margin-top:16px}
+.sum b{font-size:19px;white-space:nowrap}
+.err{color:var(--bad);background:var(--bad-weak);border-radius:10px;padding:10px 12px;font-size:14px;margin-top:12px;display:none}
+.err.show{display:block}
+.note{font-size:13px;color:var(--muted);margin:10px 0 0}
+.box{background:var(--bg);border-radius:12px;padding:14px 16px;margin:14px 0;font-size:15px}
+.box div{display:flex;justify-content:space-between;gap:10px;padding:3px 0}
+.check{width:64px;height:64px;border-radius:50%;background:var(--ok-weak);color:var(--ok);display:grid;place-items:center;font-size:32px;margin:4px auto 12px}
+.center{text-align:center}
+details{margin-top:18px;font-size:13px;color:var(--muted)}
+details summary{cursor:pointer;color:var(--text);font-weight:600;min-height:32px}
+details p{margin:6px 0}
+footer{font-size:12px;color:var(--muted);margin-top:22px;line-height:1.7}
+.spin{display:inline-block;width:18px;height:18px;border:2px solid #fff;border-right-color:transparent;border-radius:50%;animation:s .8s linear infinite;vertical-align:-3px;margin-right:6px}
+@keyframes s{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><img src="icons/emblem.png" alt=""><div><b>송지희 국어</b><span>글자가 아닌 글을 읽는 국어</span></div></div>
+  <div class="card" id="app" aria-live="polite"><p class="center note">불러오는 중…</p></div>
+  <details>
+    <summary>교습비 반환(환불) 기준</summary>
+    <p>수강 시작 전에는 낸 교습비를 모두 돌려드려요.</p>
+    <p>수강을 시작한 뒤에는 낸 교습비에서 실제로 수강한 부분만큼 빼고 돌려드려요. 강의 회차를 열거나 기기에 저장하면 그 회차는 수강한 것으로 봐요.</p>
+    <p>환불은 요청하신 날부터 5일 안에 처리해요. 문의는 카카오톡 채널 '송지희 국어'로 해 주세요.</p>
+  </details>
+  <footer id="biz">송지희국어원격학원 · 대표 송지희<br>교재는 송지희 국어(서적)에서 따로 판매해요.</footer>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+{
+const SUPABASE_URL = 'https://oijqmkpguethqbegkgci.supabase.co';
+const SUPABASE_KEY = 'sb_publishable__B3Orlvtfod5KE0Y-5WRvg_mfUSBz1-';
+const LMS = 'index.html';
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false } });
+const app = document.getElementById('app');
+const won = n => Number(n).toLocaleString('ko-KR') + '원';
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const S = { v: 'start', products: [], ready: false, pid: null, name: '', phone: '', email: '', method: 'card', agree: false };
+const call = async body => {
+  const { data, error } = await sb.functions.invoke('coursepay', { body });
+  if (error) {
+    let msg = '잠시 뒤 다시 시도해 주세요.';
+    try { const j = await error.context.json(); if (j?.error) msg = j.error; } catch (_) {}
+    throw new Error(msg);
+  }
+  return data;
+};
+const prod = () => S.products.find(p => p.id === S.pid);
+
+const view = {
+  start: () => `<p class="step">어떤 수업인가요?</p><h1>수업을 골라 주세요</h1>
+    <button class="choice" data-go="hs2"><b>고2 대전 현장 강의</b><span>시대인재 대전에서 등록해요</span></button>
+    <button class="choice" data-go="pick"><b>온라인 강좌</b><span>녹화 강의 · 숙제 검사 · 질문 게시판</span></button>`,
+  hs2: () => `<p class="step">고2 대전 현장 강의</p><h1>시대인재 대전에서 등록해 주세요</h1>
+    <p>현장 강의는 학원에서 직접 등록과 결제를 받아요. 시대인재 대전 학원으로 문의해 주세요.</p>
+    <p class="note">등록한 학생은 선생님이 숙제 사이트 명단에 넣어드려요.</p>
+    <button class="ghost" data-go="start">← 처음으로</button>`,
+  pick: () => `<p class="step">1 / 3</p><h1>강좌를 골라 주세요</h1>` +
+    (S.products.length ? S.products.map(p => `<button class="choice${S.pid === p.id ? ' on' : ''}" data-pid="${esc(p.id)}"><span class="price">${won(p.price_krw)}</span><b>${esc(p.title)}</b><span>${esc(p.summary)}</span></button>`).join('')
+      : `<p class="note">지금은 신청할 수 있는 강좌가 없어요. 곧 열려요.</p>`) +
+    `<button class="btn" data-go="info" ${S.pid ? '' : 'disabled'}>다음</button><button class="ghost" data-go="start">← 처음으로</button>`,
+  info: () => { const p = prod(); return `<p class="step">2 / 3</p><h1>정보를 입력해 주세요</h1>
+    <form id="f" novalidate>
+      <label for="nm">학생 이름</label><input id="nm" type="text" autocomplete="name" maxlength="30" value="${esc(S.name)}" placeholder="예: 김하윤">
+      <label for="ph">학부모 휴대폰 번호 <small>(결제 문자·안내용)</small></label><input id="ph" type="tel" inputmode="numeric" autocomplete="tel" value="${esc(S.phone)}" placeholder="010-0000-0000">
+      <label for="em">학생 이메일 <small>(숙제 사이트 아이디)</small></label><input id="em" type="email" autocomplete="email" value="${esc(S.email)}" placeholder="example@gmail.com">
+      <label for="pw">비밀번호 <small>(6자 이상, 숙제 사이트 로그인용)</small></label><input id="pw" type="password" autocomplete="new-password" minlength="6">
+      <label>결제 방법</label><div class="seg"><button type="button" data-m="card" class="${S.method === 'card' ? 'on' : ''}">카드</button><button type="button" data-m="rbank" class="${S.method === 'rbank' ? 'on' : ''}">계좌이체</button></div>
+      <div class="agree"><input type="checkbox" id="ag" ${S.agree ? 'checked' : ''}><label for="ag" style="margin:0;font-weight:400">교습비와 아래 환불 기준을 확인했어요</label></div>
+      <div class="err" id="er"></div>
+      <div class="sum"><span>${esc(p.title)} · ${esc(p.summary)}</span><b>${won(p.price_krw)}</b></div>
+      <button class="btn" type="submit" id="pay">결제하기</button>
+    </form>
+    ${S.ready ? '' : '<p class="note">결제 준비 중이에요. 정보는 미리 입력해 볼 수 있어요.</p>'}
+    <button class="ghost" data-go="pick">← 강좌 다시 고르기</button>`; },
+  wait: () => `<div class="center"><p class="step">3 / 3</p><h1>결제를 확인하고 있어요</h1><p class="note">결제창에서 결제를 마치면 이 화면이 바뀌어요.</p></div>`,
+  done: d => `<div class="center"><div class="check" aria-hidden="true">✓</div><h1>결제가 끝났어요</h1><p style="margin:0">${esc(d.title)}</p></div>
+    <div class="box"><div><span>숙제 사이트 아이디</span><b>${esc(d.email)}</b></div><div><span>비밀번호</span><b>신청할 때 정한 비밀번호</b></div></div>
+    <a class="btn" href="${LMS}">숙제 사이트로 들어가기</a>
+    <p class="note">교재는 숙제 사이트의 교재비 안내에서 따로 결제해요. 결제 영수증은 페이앱 문자로 가요.</p>`,
+  fail: m => `<div class="center"><h1>결제가 완료되지 않았어요</h1><p class="note">${esc(m)}</p></div><button class="btn" data-go="pick">다시 신청하기</button>`
+};
+const draw = (v, arg) => { S.v = v; app.innerHTML = view[v](arg); };
+const keep = () => {
+  const g = id => document.getElementById(id);
+  if (g('nm')) S.name = g('nm').value.trim();
+  if (g('ph')) S.phone = g('ph').value.trim();
+  if (g('em')) S.email = g('em').value.trim();
+  if (g('ag')) S.agree = g('ag').checked;
+};
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.go) { if (S.v === 'info') keep(); draw(t.dataset.go); return; }
+  if (t.dataset.pid) { S.pid = t.dataset.pid; draw('pick'); return; }
+  if (t.dataset.m) { keep(); S.method = t.dataset.m; const pw = document.getElementById('pw').value; draw('info'); document.getElementById('pw').value = pw; }
+});
+
+document.addEventListener('submit', async e => {
+  e.preventDefault(); keep();
+  const er = document.getElementById('er'), btn = document.getElementById('pay');
+  const pw = document.getElementById('pw').value;
+  const show = m => { er.textContent = m; er.classList.add('show'); };
+  er.classList.remove('show');
+  if (!S.name) return show('학생 이름을 입력해 주세요.');
+  if (!/^01[016789]\d{7,8}$/.test(S.phone.replace(/\D/g, ''))) return show('학부모 휴대폰 번호를 확인해 주세요.');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(S.email)) return show('학생 이메일을 확인해 주세요.');
+  if (pw.length < 6) return show('비밀번호는 6자 이상으로 정해 주세요.');
+  if (!S.agree) return show('교습비와 환불 기준을 확인하고 체크해 주세요.');
+  btn.disabled = true; btn.innerHTML = '<span class="spin"></span>결제창 여는 중';
+  try {
+    const r = await call({ action: 'start', product_id: S.pid, name: S.name, email: S.email, password: pw, phone: S.phone, method: S.method });
+    try { sessionStorage.setItem('coursepay', JSON.stringify({ order_id: r.order_id, token: r.token })); } catch (_) {}
+    location.href = r.payUrl;
+  } catch (err) {
+    show(err.message); btn.disabled = false; btn.textContent = '결제하기';
+  }
+});
+
+async function checkDone() {
+  let saved = null;
+  try { saved = JSON.parse(sessionStorage.getItem('coursepay') || 'null'); } catch (_) {}
+  if (!saved) return draw('fail', '결제 정보를 찾지 못했어요. 결제를 마치셨다면 숙제 사이트에 로그인해 보세요.');
+  draw('wait');
+  for (let i = 0; i < 30; i++) {
+    try {
+      const r = await call({ action: 'status', ...saved });
+      if (r.status === 'paid') { try { sessionStorage.removeItem('coursepay'); } catch (_) {} return draw('done', r); }
+      if (r.status === 'cancelled' || r.status === 'refunded') return draw('fail', '결제가 취소됐어요. 다시 신청해 주세요.');
+    } catch (_) {}
+    await new Promise(res => setTimeout(res, 2000));
+  }
+  draw('fail', '결제 확인이 늦어지고 있어요. 잠시 뒤 숙제 사이트에 로그인해 보시고, 안 되면 카카오톡 채널로 문의해 주세요.');
+}
+
+(async () => {
+  if (location.hash === '#done') return checkDone();
+  try { const r = await call({ action: 'products' }); S.products = r.products || []; S.ready = !!r.ready; } catch (_) {}
+  draw('start');
+})();
+}
+</script>
+</body>
+</html>
