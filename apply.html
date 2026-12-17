@@ -93,11 +93,11 @@ const prod = () => S.products.find(p => p.id === S.pid);
 
 const view = {
   start: () => `<p class="step">어떤 수업인가요?</p><h1>수업을 골라 주세요</h1>
-    <button class="choice" data-go="hs2"><b>고2 대전 현장 강의</b><span>시대인재 대전에서 등록해요</span></button>
-    <button class="choice" data-go="pick"><b>온라인 강좌</b><span>녹화 강의 · 숙제 검사 · 질문 게시판</span></button>`,
-  hs2: () => `<p class="step">고2 대전 현장 강의</p><h1>시대인재 대전에서 등록해 주세요</h1>
-    <p>현장 강의는 학원에서 직접 등록과 결제를 받아요. 시대인재 대전 학원으로 문의해 주세요.</p>
-    <p class="note">등록한 학생은 선생님이 숙제 사이트 명단에 넣어드려요.</p>
+    <button class="choice" data-go="pick"><b>예비 고1 · 예비 고3 온라인 강좌</b><span>녹화 강의 · 숙제 검사 · 질문 게시판</span></button>
+    <button class="choice" data-go="hs2"><b>예비 고2 · 화법과 언어</b><span>카카오톡으로 개별 안내해요</span></button>`,
+  hs2: () => `<p class="step">예비 고2 · 화법과 언어</p><h1>카카오톡으로 안내해 드려요</h1>
+    <p>예비 고2와 화법과 언어 반은 등록 방법이 달라요. 카카오톡 채널로 문의하시면 수강 방법과 등록 절차를 개별로 안내해 드려요.</p>
+    <a class="btn" href="https://pf.kakao.com/_nxmnCn/chat">카카오톡으로 문의하기</a>
     <button class="ghost" data-go="start">← 처음으로</button>`,
   pick: () => `<p class="step">1 / 3</p><h1>강좌를 골라 주세요</h1>` +
     (S.products.length ? S.products.map(p => `<button class="choice${S.pid === p.id ? ' on' : ''}" data-pid="${esc(p.id)}"><span class="price">${won(p.price_krw)}</span><b>${esc(p.title)}</b><span>${esc(p.summary)}</span></button>`).join('')
