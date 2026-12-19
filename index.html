@@ -3924,7 +3924,7 @@ async function parentFeeCard(childId) {
   if (!ro.length) return '';
   const items = (await q(sb.from('fee_items').select('*, fee:fee_id(title, amount, message, online_pay)').in('roster_id', ro.map(r => r.id)).is('paid_at', null))).filter(x => !x.fee?.online_pay);
   if (!items.length) return '';
-  return `<div class="card" style="border:2px solid var(--bad)"><h2 style="margin-top:0">교재비 안내</h2>${items.map(x => `<div class="flex between" style="padding:8px 0;border-bottom:1px solid var(--line)">
+  return `<div class="card" style="border:2px solid var(--bad)"><h2 style="margin-top:0">${items.some(x => /수강료/.test(x.fee?.title || '')) ? '결제 안내' : '교재비 안내'}</h2>${items.map(x => `<div class="flex between" style="padding:8px 0;border-bottom:1px solid var(--line)">
     <span>${esc(x.fee?.title || '')}</span><span><b>${won(x.fee?.amount)}</b> ${badge('미납', 'bad')}</span></div>`).join('')}
     ${items[0].fee?.message ? `<p class="small muted" style="white-space:pre-wrap;margin-bottom:0">${esc(items[0].fee.message.replaceAll('{이름}', '').replaceAll('{항목}', items[0].fee.title).replaceAll('{금액}', won(items[0].fee.amount)))}</p>` : '<p class="small muted" style="margin-bottom:0">입금 후 선생님이 확인하면 사라져요.</p>'}</div>`;
 }
@@ -3955,7 +3955,7 @@ async function feePayCard(profileId, who) {
     if (x.paid_at || x.pay_status === 'paid') return `<div class="feerow"><span><b>${esc(x.fee.title)}</b> · ${won(x.fee.amount)}</span><span>${badge(`결제 완료 ✓ (${x.pay_role === 'parent' ? '학부모' : x.pay_role === 'student' ? '학생' : '현장'})`, 'ok')}</span></div>`
       + (!x.fee?.ship ? '' : x.ship_addr
         ? `<p class="small" style="margin:4px 0 0">📦 배송지: ${esc(x.ship_name || '')} · ${esc(x.ship_addr)} <a href="#" data-ship="${x.id}">수정</a></p>`
-        : `<div class="card" style="background:var(--bg);margin:8px 0 0;border:2px solid var(--primary)"><p style="margin:0"><b>📦 배송지를 적어 주세요</b></p><p class="small muted" style="margin:4px 0 8px">배송지를 적어 주셔야 교재가 발송됩니다. 교재는 개강 직전 택배로 보내 드립니다.</p><button class="btn primary" data-ship="${x.id}">배송지 입력하기</button></div>`);
+        : `<div class="card" style="background:var(--bg);margin:8px 0 0;border:2px solid var(--primary)"><p style="margin:0"><b>📦 배송지를 적어 주세요</b></p><p class="small muted" style="margin:4px 0 8px">배송지를 적어 주셔야 교재가 발송됩니다. <b>${SHIP_DEADLINE}까지</b> 적어 주시면 개강 전에 받으실 수 있고, 이후에는 연휴로 배송이 늦어질 수 있습니다.</p><button class="btn primary" data-ship="${x.id}">배송지 입력하기</button></div>`);
     if (x.pay_status === 'bank_wait') return `<div class="feerow"><span><b>${esc(x.fee.title)}</b> · ${won(x.fee.amount)}</span><span>${badge(`입금 확인 중 (${x.pay_role === 'parent' ? '학부모' : '학생'})`, 'warn')}</span></div>
       <p class="small muted" style="margin:4px 0 0">입금이 확인되면 '결제 완료'로 바뀝니다.${mine ? ' <a href="#" data-feebank="' + x.id + '">계좌 다시 보기</a>' : ''}</p>`;
     if (x.pay_status === 'pending' && !mine) return `<div class="feerow"><span><b>${esc(x.fee.title)}</b> · ${won(x.fee.amount)}</span><span>${badge(`${x.pay_role === 'parent' ? '학부모님' : '학생'}이 결제 중`, 'warn')}</span></div>
@@ -3975,9 +3975,10 @@ async function feePayCard(profileId, who) {
   }).join('');
   return acCard + `<div class="card" style="${open ? 'border:2px solid var(--primary)' : ''}"><h2 style="margin-top:0">📚 교재비</h2>${items.map(row).join('')}
     ${open ? `<label class="inline small" style="margin:10px 0 0"><input type="checkbox" data-feeagree> <a href="#" data-feeterms="${items.some(x => x.fee?.ship) ? 'online' : ''}">판매·환불 안내와 개인정보 처리</a>를 확인했어요</label>
-      <p class="small muted" style="margin:6px 0 0">학부모님과 학생 중 한 명만 결제하면 됩니다. ${items.some(x => x.fee?.ship) ? '결제 후 배송지를 적어 주시면 개강 직전 택배로 보내 드립니다.' : '교재는 수업 시간에 나누어 드립니다.'}</p>` : ''}</div>`;
+      <p class="small muted" style="margin:6px 0 0">학부모님과 학생 중 한 명만 결제하면 됩니다. ${items.some(x => x.fee?.ship) ? `${SHIP_DEADLINE}까지 결제하고 배송지를 적어 주시면 개강 전에 택배로 받으실 수 있습니다. 이후 결제는 연휴로 배송이 늦어질 수 있습니다.` : '교재는 수업 시간에 나누어 드립니다.'}</p>` : ''}</div>`;
 }
 const AC_NAME = '시대인재';
+const SHIP_DEADLINE = '12월 23일(수)';
 function acForm(r) {
   return `<div class="card" style="border:2px solid var(--primary)"><h2 style="margin-top:0">📝 ${esc(r.class.name)} 수강료 결제 링크 받기</h2>
     <p class="small" style="margin:0 0 8px">수강료는 출강 학원(${AC_NAME})에서 결제 링크를 문자로 보내 드립니다. 방문 없이 링크로 결제하시면 됩니다.</p>
