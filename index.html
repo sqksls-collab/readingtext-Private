@@ -637,6 +637,7 @@ function renderSignup() {
       <label id="classBox">반 코드 <span class="muted">(선생님께 받은 코드)</span><input name="class_code" placeholder="예: AB12CD" style="text-transform:uppercase"></label>
       <label id="childBox" style="display:none">자녀 연결 코드 <span class="muted">(자녀 앱의 '내 성적' 화면에 있어요. 형제는 띄어쓰기로 여러 개)</span><input name="child_codes" placeholder="예: ZUR5R8" style="text-transform:uppercase"></label>
       <label><span id="phoneLabel">전화번호 <span class="muted">(선택)</span></span><input name="phone" type="tel" placeholder="010-0000-0000"></label>
+      <label id="parentPhoneBox">학부모 연락처 <span class="muted">(필수 · 결제·수업 안내를 보내 드려요)</span><input name="parent_phone" type="tel" inputmode="tel" placeholder="010-0000-0000" required></label>
       <label>이메일<input name="email" type="email" required autocomplete="email"></label>
       <label>비밀번호 <span class="muted">(6자 이상)</span><input name="password" type="password" minlength="6" required autocomplete="new-password"></label>
       <button class="btn primary w100">가입하기</button></form>
@@ -651,6 +652,8 @@ function renderSignup() {
     document.getElementById('nameLabel').textContent = parent ? '학부모 이름 (예: 김민준 어머니)' : '이름';
     document.getElementById('phoneLabel').innerHTML = parent ? '전화번호 <span class="muted">(알림·연락용)</span>' : '전화번호 <span class="muted">(선택)</span>';
     f.phone.required = parent;
+    document.getElementById('parentPhoneBox').style.display = parent ? 'none' : '';
+    f.parent_phone.required = !parent;
   });
   f.onsubmit = async e => {
     e.preventDefault(); const btn = f.querySelector('button.primary');
@@ -677,6 +680,9 @@ function renderSignup() {
           if (!cname) { toast('반 코드가 맞지 않아요. 선생님께 다시 확인해 주세요.', 'err'); return; }
           if (!confirm(`'${cname}' 반으로 가입할까요?`)) return;
         }
+        const pp = f.parent_phone.value.replace(/[^0-9]/g, '');
+        if (!/^01\d{8,9}$/.test(pp)) { toast('학부모 연락처를 확인해 주세요', 'err'); return; }
+        meta.parent_phone = pp;
         meta.class_code = code;
       }
       const { data, error } = await sb.auth.signUp({ email: f.email.value.trim(), password: f.password.value,
@@ -947,12 +953,12 @@ async function sHome() {
   const main = layout('/');
   const [d, S] = await Promise.all([loadStudentData(), loadSettings().catch(() => ({}))]);
   state.myBook = null;
-  const [book, fee, notes, sw, due] = await Promise.all([myBookCard(uid(), 'student').catch(() => ''), feePayCard(uid(), 'student').catch(() => ''), noticeCard([state.profile.class_id]).catch(() => ''), classSwitchBar().catch(() => ''), studentDueCard().catch(() => '')]);
+  const [book, fee, notes, sw, due, pask] = await Promise.all([myBookCard(uid(), 'student').catch(() => ''), feePayCard(uid(), 'student').catch(() => ''), noticeCard([state.profile.class_id]).catch(() => ''), classSwitchBar().catch(() => ''), studentDueCard().catch(() => ''), parentPhoneAsk().catch(() => '')]);
   const todoV = d.videos.filter(v => !d.pm[v.id]?.completed);
   const todoA = d.assignments.filter(a => !d.asgDone(a));
   const graded = Object.values(d.sm).filter(s => s.graded_at && !d.ctx.asg[s.assignment_id]);
   main.innerHTML = `${installBanner()}<div id="pushbar"></div><div class="hello">${greetKind(state.myBook) === 'perfect' ? '<span class="hello-star"><img src="icons/emblem.png" alt=""><i>✨</i></span>' : '<img src="icons/emblem.png" alt="">'}<h1 class="page" style="margin:0">${esc(state.profile.full_name)} 학생,<br>${esc(greetingFor(S, state.myBook))}</h1></div>
-    ${sw}${videoOpenCard()}${due}${fee}${notes}${weekVideoBox(d)}${book}
+    ${pask}${sw}${videoOpenCard()}${due}${fee}${notes}${weekVideoBox(d)}${book}
     <div class="grid stats">
       ${stat(`${d.videos.length - todoV.length} / ${d.videos.length}`, '완료한 영상')}
       ${stat(todoA.length, '제출할 숙제')}
@@ -964,6 +970,13 @@ async function sHome() {
     ${graded.length ? `<div class="card"><h2>최근 채점 결과</h2>${graded.sort((x, y) => new Date(y.graded_at) - new Date(x.graded_at)).slice(0, 5)
       .map(s => { const a = d.assignments.find(x => x.id === s.assignment_id); return a ? assignRow(a, s, '#/assignment/' + a.id) : ''; }).join('')}</div>` : ''}`;
   fillPushBar(); wireFeePay(main); wireClassSwitch(main);
+  main.querySelector('#ppsave')?.addEventListener('click', async ev => {
+    const btn = ev.currentTarget; busy(btn, true, '저장 중…');
+    const { error } = await sb.rpc('set_my_parent_phone', { p_phone: main.querySelector('#ppin').value });
+    busy(btn, false);
+    if (error) return toast(error.message || '저장하지 못했어요', 'err');
+    state.profile.parent_phone = main.querySelector('#ppin').value; toast('학부모 연락처를 저장했어요'); route();
+  });
 }
 // 🔀 두 반 이상 듣는 학생: 반 바꾸기 (반이 하나면 안 보여요)
 async function classSwitchBar() {
@@ -3840,7 +3853,7 @@ async function recFees(main, head, cls, B, feeId) {
     ${fees.length ? `<div class="flex wrap" style="gap:6px;margin-bottom:12px">${fees.map(f => { const n = items.filter(x => x.fee_id === f.id && !x.paid_at && x.pay_status !== 'refunded').length;
       return `<a class="btn sm ${f.id === fee.id ? 'primary' : ''}" href="#/t/records/${cls.id}/fees/${f.id}">${esc(f.title)}${n ? ` · 미납 ${n}` : ' ✓'}</a>`; }).join('')}</div>
     <div class="card"><div class="flex between wrap"><h2 style="margin:0">${esc(fee.title)} <span class="muted small">${won(fee.amount)}</span>${fee.online_pay ? ' ' + badge('💳 앱 결제', 'blue') : ''}</h2>
-      <span class="flex wrap" style="gap:6px">${fee.ship ? '<button class="btn sm" id="fship">📦 배송 목록 엑셀</button>' : ''}<button class="btn sm" id="fmsg">알림 문구 수정</button>${unpaid.length ? `<button class="btn sm primary" id="fpush">미납 ${unpaid.length}명 학부모에게 알림</button>` : ''}</span></div>
+      <span class="flex wrap" style="gap:6px">${unpaid.length ? `<button class="btn sm" id="fphones">📱 미납 학부모 번호 복사</button>` : ''}${fee.ship ? '<button class="btn sm" id="fship">📦 배송 목록 엑셀</button>' : ''}<button class="btn sm" id="fmsg">알림 문구 수정</button>${unpaid.length ? `<button class="btn sm primary" id="fpush">미납 ${unpaid.length}명 학부모에게 알림</button>` : ''}</span></div>
       <p class="small muted">낸 사람 ${rows.length - unpaid.length} / ${rows.length}명</p>
       ${rows.map(({ x, r }) => `<div class="flex between" style="padding:8px 0;border-bottom:1px solid var(--line);gap:8px">
         <span><b>${esc(r.name)}</b>${fee.ship && (x.paid_at || x.pay_status === 'paid') && x.pay_status !== 'refunded' ? (x.ship_addr ? ` <span class="small muted">📦 ${esc(x.ship_name || '')} ${esc(x.ship_phone || '')} · ${esc(x.ship_addr)}</span>` : ` ${badge('배송지 미입력', 'warn')}`) : ''} ${x.pay_status === 'refunded' ? badge('환불됨') : x.paid_at ? badge(`납부 ${REC.md(x.paid_at)}${x.pay_status === 'paid' ? ` · ${x.paid_amount ? '카드' : '계좌'}(${x.pay_role === 'parent' ? '학부모' : '학생'})` : ''}`, 'ok') : x.pay_status === 'bank_wait' ? badge(`🏦 입금 확인 대기 · ${x.pay_role === 'parent' ? '학부모' : '학생'} ${esc(x.payer_name || '')} · ${fmtDate(x.pay_started_at)}`, 'bad') : x.pay_status === 'pending' ? badge(`카드 결제 중 · ${x.pay_role === 'parent' ? '학부모' : '학생'} ${esc(x.payer_name || '')}`, 'warn') : badge('미납', 'bad')}${x.notified_at ? ` <span class="small muted">알림 ${fmtDate(x.notified_at)}</span>` : ''}</span>
@@ -3870,6 +3883,10 @@ async function recFees(main, head, cls, B, feeId) {
       await q(sb.from('academy_consents').update({ forwarded_at: new Date().toISOString() }).in('roster_id', todo.map(y => y.a.roster_id))); route(); });
   }
   if (!fee) return;
+  main.querySelector('#fphones')?.addEventListener('click', () => {
+    const ph = unpaid.map(({ r }) => (r.parent_phone || '').trim()).filter(Boolean), none = unpaid.filter(({ r }) => !(r.parent_phone || '').trim()).map(({ r }) => r.name);
+    copy([...new Set(ph)].join(', ')); toast(`${ph.length}명 번호를 복사했어요${none.length ? ` · 번호 없음: ${none.join(', ')}` : ''}`);
+  });
   main.querySelector('#fship')?.addEventListener('click', () => downloadCSV(`${cls.name} 교재 배송.csv`, [['학생', '받는 분', '연락처', '주소', '결제일'],
     ...rows.filter(({ x }) => x.ship_addr && x.pay_status !== 'refunded').map(({ x, r }) => [r.name, x.ship_name, x.ship_phone, x.ship_addr, x.paid_at || ''])]));
   main.querySelector('#fmsg')?.addEventListener('click', () => {
@@ -3919,6 +3936,15 @@ function feeSms(ev, its, fee, B) {
   s.textContent = '📱 ✓';
 }
 // 학부모 화면 카드
+// 학생: 학부모 연락처가 없으면 꼭 적게 (가입 때 안 적은 학생)
+async function parentPhoneAsk() {
+  if (state.profile.role !== 'student' || state.profile.parent_phone) return '';
+  const ro = await q(sb.from('roster').select('parent_phone').eq('profile_id', uid()));
+  if (!ro.length || ro.some(r => (r.parent_phone || '').replace(/[^0-9]/g, '').length >= 10)) return '';
+  return `<div class="card" style="border:2px solid var(--bad)"><h2 style="margin-top:0">📱 학부모 연락처를 적어 주세요</h2>
+    <p class="small muted" style="margin:0 0 8px">결제와 수업 안내를 학부모님께도 보내 드립니다.</p>
+    <div class="flex" style="gap:8px"><input id="ppin" type="tel" inputmode="tel" placeholder="010-0000-0000" style="flex:1"><button class="btn primary" id="ppsave">저장</button></div></div>`;
+}
 // 학생: 온라인 반 수강료(계좌 입금으로 받는 항목) 미납 안내 — 학부모 화면과 같은 내용
 async function studentDueCard() {
   const ro = await q(sb.from('roster').select('id').eq('profile_id', uid()));
