@@ -947,12 +947,12 @@ async function sHome() {
   const main = layout('/');
   const [d, S] = await Promise.all([loadStudentData(), loadSettings().catch(() => ({}))]);
   state.myBook = null;
-  const [book, fee, notes, sw] = await Promise.all([myBookCard(uid(), 'student').catch(() => ''), feePayCard(uid(), 'student').catch(() => ''), noticeCard([state.profile.class_id]).catch(() => ''), classSwitchBar().catch(() => '')]);
+  const [book, fee, notes, sw, due] = await Promise.all([myBookCard(uid(), 'student').catch(() => ''), feePayCard(uid(), 'student').catch(() => ''), noticeCard([state.profile.class_id]).catch(() => ''), classSwitchBar().catch(() => ''), studentDueCard().catch(() => '')]);
   const todoV = d.videos.filter(v => !d.pm[v.id]?.completed);
   const todoA = d.assignments.filter(a => !d.asgDone(a));
   const graded = Object.values(d.sm).filter(s => s.graded_at && !d.ctx.asg[s.assignment_id]);
   main.innerHTML = `${installBanner()}<div id="pushbar"></div><div class="hello">${greetKind(state.myBook) === 'perfect' ? '<span class="hello-star"><img src="icons/emblem.png" alt=""><i>✨</i></span>' : '<img src="icons/emblem.png" alt="">'}<h1 class="page" style="margin:0">${esc(state.profile.full_name)} 학생,<br>${esc(greetingFor(S, state.myBook))}</h1></div>
-    ${sw}${videoOpenCard()}${fee}${notes}${weekVideoBox(d)}${book}
+    ${sw}${videoOpenCard()}${due}${fee}${notes}${weekVideoBox(d)}${book}
     <div class="grid stats">
       ${stat(`${d.videos.length - todoV.length} / ${d.videos.length}`, '완료한 영상')}
       ${stat(todoA.length, '제출할 숙제')}
@@ -3919,6 +3919,17 @@ function feeSms(ev, its, fee, B) {
   s.textContent = '📱 ✓';
 }
 // 학부모 화면 카드
+// 학생: 온라인 반 수강료(계좌 입금으로 받는 항목) 미납 안내 — 학부모 화면과 같은 내용
+async function studentDueCard() {
+  const ro = await q(sb.from('roster').select('id').eq('profile_id', uid()));
+  if (!ro.length) return '';
+  const items = (await q(sb.from('fee_items').select('*, fee:fee_id(title, amount, message, online_pay, auto_assign)').in('roster_id', ro.map(r => r.id)).is('paid_at', null)))
+    .filter(x => !x.fee?.online_pay && x.fee?.auto_assign && x.pay_status !== 'refunded');
+  if (!items.length) return '';
+  return `<div class="card" style="border:2px solid var(--bad)"><h2 style="margin-top:0">결제 안내</h2>${items.map(x => `<div class="flex between" style="padding:8px 0;border-bottom:1px solid var(--line)">
+    <span>${esc(x.fee?.title || '')}</span><span><b>${won(x.fee?.amount)}</b> ${badge('미납', 'bad')}</span></div>`).join('')}
+    ${items[0].fee?.message ? `<p class="small muted" style="white-space:pre-wrap;margin-bottom:0">${esc(items[0].fee.message)}</p>` : ''}</div>`;
+}
 async function parentFeeCard(childId) {
   const ro = await q(sb.from('roster').select('id').eq('profile_id', childId));
   if (!ro.length) return '';
