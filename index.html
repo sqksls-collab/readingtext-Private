@@ -947,12 +947,12 @@ async function sHome() {
   const main = layout('/');
   const [d, S] = await Promise.all([loadStudentData(), loadSettings().catch(() => ({}))]);
   state.myBook = null;
-  const [book, fee, notes] = await Promise.all([myBookCard(uid(), 'student').catch(() => ''), feePayCard(uid(), 'student').catch(() => ''), noticeCard([state.profile.class_id]).catch(() => '')]);
+  const [book, fee, notes, sw] = await Promise.all([myBookCard(uid(), 'student').catch(() => ''), feePayCard(uid(), 'student').catch(() => ''), noticeCard([state.profile.class_id]).catch(() => ''), classSwitchBar().catch(() => '')]);
   const todoV = d.videos.filter(v => !d.pm[v.id]?.completed);
   const todoA = d.assignments.filter(a => !d.asgDone(a));
   const graded = Object.values(d.sm).filter(s => s.graded_at && !d.ctx.asg[s.assignment_id]);
   main.innerHTML = `${installBanner()}<div id="pushbar"></div><div class="hello">${greetKind(state.myBook) === 'perfect' ? '<span class="hello-star"><img src="icons/emblem.png" alt=""><i>✨</i></span>' : '<img src="icons/emblem.png" alt="">'}<h1 class="page" style="margin:0">${esc(state.profile.full_name)} 학생,<br>${esc(greetingFor(S, state.myBook))}</h1></div>
-    ${fee}${notes}${weekVideoBox(d)}${book}
+    ${sw}${videoOpenCard()}${fee}${notes}${weekVideoBox(d)}${book}
     <div class="grid stats">
       ${stat(`${d.videos.length - todoV.length} / ${d.videos.length}`, '완료한 영상')}
       ${stat(todoA.length, '제출할 숙제')}
@@ -963,7 +963,38 @@ async function sHome() {
     <div class="card"><h2>제출할 숙제</h2>${todoA.length ? todoA.map(a => assignRow(a, null, '#/assignment/' + a.id, d.ctx.asg[a.id])).join('') : empty('제출할 숙제가 없어요! 🎉')}</div>
     ${graded.length ? `<div class="card"><h2>최근 채점 결과</h2>${graded.sort((x, y) => new Date(y.graded_at) - new Date(x.graded_at)).slice(0, 5)
       .map(s => { const a = d.assignments.find(x => x.id === s.assignment_id); return a ? assignRow(a, s, '#/assignment/' + a.id) : ''; }).join('')}</div>` : ''}`;
-  fillPushBar(); wireFeePay(main);
+  fillPushBar(); wireFeePay(main); wireClassSwitch(main);
+}
+// 🔀 두 반 이상 듣는 학생: 반 바꾸기 (반이 하나면 안 보여요)
+async function classSwitchBar() {
+  const ro = await q(sb.from('roster').select('class_id, class:class_id(name)').eq('profile_id', uid()).eq('status', '재원'));
+  const ids = [...new Map(ro.map(r => [r.class_id, r])).values()];
+  if (ids.length < 2) return '';
+  return `<div class="card" style="padding:10px 12px"><p class="small muted" style="margin:0 0 6px">듣고 있는 반이 ${ids.length}개예요. 반을 눌러 바꿔 보세요.</p>
+    <div class="chips">${ids.map(r => `<button type="button" class="${r.class_id === state.profile.class_id ? 'on' : ''}" data-swcls="${r.class_id}">${esc(r.class?.name || className(r.class_id) || '다른 반')}</button>`).join('')}</div></div>`;
+}
+function wireClassSwitch(root) {
+  root.addEventListener('click', async e => {
+    const b = e.target.closest('[data-swcls]'); if (!b || b.dataset.swcls === state.profile.class_id) return;
+    const { error } = await sb.rpc('switch_my_class', { p_class: b.dataset.swcls });
+    if (error) return toast(error.message || '반을 바꾸지 못했어요', 'err');
+    state.profile.class_id = b.dataset.swcls;
+    state.classes = await fetchAll('classes', '*', x => x.order('name')).catch(() => state.classes);
+    toast(`${b.textContent} 반으로 바꿨어요`); route();
+  });
+}
+// 📅 온라인 반: 영상 공개일 안내 (첫 공개일부터 매주 같은 요일 3강씩, 총 4회)
+function videoOpenCard() {
+  const c = state.classes.find(x => x.id === state.profile.class_id);
+  if (!c?.video_open) return '';
+  const WD = '일월화수목금토', kst = new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10);
+  const days = [0, 7, 14, 21].map(k => { const d = new Date(c.video_open + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + k); return d.toISOString().slice(0, 10); });
+  const wd = WD[new Date(c.video_open + 'T00:00:00Z').getUTCDay()];
+  const fmt = iso => { const d = new Date(iso + 'T00:00:00Z'); return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일(${WD[d.getUTCDay()]})`; };
+  const i = days.findIndex(d => d >= kst);
+  if (i < 0) return '';
+  const head = days[i] === kst ? `오늘 <b>${i + 1}회차 영상(3강)</b>이 공개됩니다.` : `<b>${i + 1}회차 영상(3강)</b>은 <b>${fmt(days[i])}</b>에 공개됩니다.`;
+  return `<div class="card" style="border:2px solid var(--primary)"><p style="margin:0">📅 ${head}</p><p class="small muted" style="margin:4px 0 0">매주 ${wd}요일에 3강씩, 총 4회 공개됩니다.</p></div>`;
 }
 
 // 📺 이번 주 영상: 가장 최근에 올라온 영상 묶음(8일 안)을 순서대로 안내해요
@@ -2852,7 +2883,7 @@ async function myClassCtx() {
   const ctx = { asg: {}, test: {}, hidden: new Set() };
   const ro = await q(sb.from('roster').select('*').eq('profile_id', uid())).catch(() => []);
   if (!ro.length) return ctx;
-  const r = ro[0], cls = state.classes.find(c => c.id === r.class_id);
+  const r = ro.find(x => x.class_id === state.profile.class_id) || ro[0], cls = state.classes.find(c => c.id === r.class_id);
   const [days, recs] = await Promise.all([q(sb.from('class_days').select('*').eq('class_id', r.class_id).order('day')), q(sb.from('class_records').select('*').eq('roster_id', r.id))]);
   const rm = Object.fromEntries(recs.map(x => [x.day_id, x]));
   const dated = days.filter(d => d.day).sort((a, b) => a.day.localeCompare(b.day));
