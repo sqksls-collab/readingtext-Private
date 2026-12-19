@@ -3855,6 +3855,20 @@ async function recFees(main, head, cls, B, feeId) {
     if (targets.length) await q(sb.from('fee_items').insert(targets.map(r => ({ fee_id: nf.id, roster_id: r.id }))));
     toast('교재비를 만들었어요'); location.hash = `/t/records/${cls.id}/fees/${nf.id}`;
   };
+  if (cls.academy_pay) {
+    const acs = await q(sb.from('academy_consents').select('*').in('roster_id', B.roster.map(r => r.id))).catch(() => []);
+    const rowsAc = acs.map(a => ({ a, r: B.rosterById[a.roster_id] })).filter(y => y.r).sort((x, y) => x.r.name.localeCompare(y.r.name));
+    const todo = rowsAc.filter(y => !y.a.forwarded_at);
+    const ph = n => n.replace(/^(\d{3})(\d{3,4})(\d{4})$/, '$1-$2-$3');
+    main.insertAdjacentHTML('beforeend', `<div class="card"><div class="flex between wrap"><h2 style="margin:0">📝 학원 결제 링크 신청 <span class="muted small">${rowsAc.length}명 · 전달 전 ${todo.length}명</span></h2>
+      ${todo.length ? '<span class="flex wrap" style="gap:6px"><button class="btn sm" id="accopy">학원 전달용 복사</button><button class="btn sm primary" id="acdone">전달 완료로 표시</button></span>' : ''}</div>
+      <p class="small muted">교재비를 결제하고 학원 전달에 동의한 학생입니다.</p>
+      ${rowsAc.map(({ a, r }) => `<div class="flex between" style="padding:6px 0;border-bottom:1px solid var(--line)"><span><b>${esc(r.name)}</b> ${esc(ph(a.phone))}</span>${a.forwarded_at ? badge('전달 ' + fmtDate(a.forwarded_at), 'ok') : badge('전달 전', 'warn')}</div>`).join('') || empty('아직 신청한 학생이 없어요')}</div>`);
+    main.querySelector('#accopy')?.addEventListener('click', () => { copy(`[${cls.name}] 수강료 결제 링크 요청\n` + todo.map(({ a, r }) => `${r.name} ${ph(a.phone)}`).join('\n')); toast('복사했어요'); });
+    main.querySelector('#acdone')?.addEventListener('click', async () => {
+      if (!confirm(`${todo.length}명을 학원에 전달한 것으로 표시할까요?`)) return;
+      await q(sb.from('academy_consents').update({ forwarded_at: new Date().toISOString() }).in('roster_id', todo.map(y => y.a.roster_id))); route(); });
+  }
   if (!fee) return;
   main.querySelector('#fship')?.addEventListener('click', () => downloadCSV(`${cls.name} 교재 배송.csv`, [['학생', '받는 분', '연락처', '주소', '결제일'],
     ...rows.filter(({ x }) => x.ship_addr && x.pay_status !== 'refunded').map(({ x, r }) => [r.name, x.ship_name, x.ship_phone, x.ship_addr, x.paid_at || ''])]));
@@ -3924,8 +3938,10 @@ async function feeTermsModal(online) {
   modal(`<h2>${online ? '판매·환불 안내' : '교재 구매 안내'}</h2>${lines.join('') || '<p class="small muted">안내 문구가 아직 없습니다.</p>'}<div class="flex wrap" style="margin-top:10px"><button class="btn" data-close>닫기</button></div>`);
 }
 async function feePayCard(profileId, who) {
-  const ro = await q(sb.from('roster').select('id, name').eq('profile_id', profileId));
+  const ro = await q(sb.from('roster').select('id, name, class_id, class:class_id(name, academy_pay)').eq('profile_id', profileId));
   if (!ro.length) return '';
+  const acRo = ro.filter(r => r.class?.academy_pay);
+  const acs = acRo.length ? await q(sb.from('academy_consents').select('*').in('roster_id', acRo.map(r => r.id))).catch(() => []) : [];
   const all = await q(sb.from('fee_items').select('id, paid_at, pay_status, pay_role, payer_id, payer_name, roster_id, ship_name, ship_phone, ship_addr, fee:fee_id(title, amount, online_pay, ship)').in('roster_id', ro.map(r => r.id)));
   state.feeItems = Object.fromEntries(all.map(x => [x.id, { ...x, student: ro.find(r => r.id === x.roster_id)?.name || '' }]));
   const wk = Date.now() - 5 * 864e5;
@@ -3948,15 +3964,44 @@ async function feePayCard(profileId, who) {
       <button class="btn primary" data-feepay="${x.id}">💳 ${x.pay_status === 'pending' ? '결제창 다시 열기' : '결제하기'}</button></div>`;
   };
   const open = items.some(x => !x.paid_at && !['paid', 'bank_wait', 'refunded'].includes(x.pay_status));
-  return `<div class="card" style="${open ? 'border:2px solid var(--primary)' : ''}"><h2 style="margin-top:0">📚 교재비</h2>${items.map(row).join('')}
+  // 📝 학원 결제반(예비고2·문법반): 교재비 결제 후 수강료 결제 링크 받을 번호 + 학원 전달 동의
+  const acCard = acRo.map(r => {
+    const paid = all.some(x => x.roster_id === r.id && x.fee?.ship && x.pay_status !== 'refunded' && (x.paid_at || x.pay_status === 'paid'));
+    if (!paid) return '';
+    const c = acs.find(a => a.roster_id === r.id);
+    if (c) return `<div class="card"><h2 style="margin-top:0">📝 ${esc(r.class.name)} 수강료</h2><p style="margin:0">${c.forwarded_at ? '학원에 전달했습니다. 학원에서 결제 링크가 문자로 갑니다.' : '신청이 접수되었습니다. 학원에서 결제 링크가 문자로 갑니다.'}</p>
+      <p class="small muted" style="margin:4px 0 0">받을 번호 ${esc(c.phone.replace(/^(\d{3})(\d{3,4})(\d{4})$/, '$1-$2-$3'))} · <a href="#" data-acform="${r.id}">번호 바꾸기</a></p></div>`;
+    return acForm(r);
+  }).join('');
+  return acCard + `<div class="card" style="${open ? 'border:2px solid var(--primary)' : ''}"><h2 style="margin-top:0">📚 교재비</h2>${items.map(row).join('')}
     ${open ? `<label class="inline small" style="margin:10px 0 0"><input type="checkbox" data-feeagree> <a href="#" data-feeterms="${items.some(x => x.fee?.ship) ? 'online' : ''}">판매·환불 안내와 개인정보 처리</a>를 확인했어요</label>
       <p class="small muted" style="margin:6px 0 0">학부모님과 학생 중 한 명만 결제하면 됩니다. ${items.some(x => x.fee?.ship) ? '결제 후 배송지를 적어 주시면 개강 직전 택배로 보내 드립니다.' : '교재는 수업 시간에 나누어 드립니다.'}</p>` : ''}</div>`;
+}
+const AC_NAME = '시대인재 대전';
+function acForm(r) {
+  return `<div class="card" style="border:2px solid var(--primary)"><h2 style="margin-top:0">📝 ${esc(r.class.name)} 수강료 결제 링크 받기</h2>
+    <p class="small" style="margin:0 0 8px">수강료는 출강 학원(${AC_NAME})에서 결제 링크를 문자로 보내 드립니다. 방문 없이 링크로 결제하시면 됩니다.</p>
+    <label style="margin:0">링크 받을 번호 <span class="muted small">(학부모님 번호 권장)</span><input data-acphone="${r.id}" inputmode="tel" placeholder="010-0000-0000"></label>
+    <div class="small" style="background:var(--bg);border-radius:10px;padding:10px;margin:10px 0">
+      <b>개인정보 제3자 제공 동의</b><br>· 제공받는 자: ${AC_NAME}<br>· 목적: 수강료 결제 링크 발송 및 수강 등록<br>· 항목: 학생 이름, 위 휴대폰 번호<br>· 보유 기간: 수강 종료 후 1년 또는 관련 법령에 따른 기간<br>· 동의하지 않으실 수 있으나, 이 경우 학원 결제 링크를 받을 수 없어 수강 등록이 어렵습니다.</div>
+    <label class="inline small" style="margin:0 0 10px"><input type="checkbox" data-acagree="${r.id}"> 위 내용을 확인했고 동의합니다</label>
+    <div><button class="btn primary" data-acsend="${r.id}">동의하고 신청하기</button></div></div>`;
 }
 function wireFeePay(root) {
   root.addEventListener('click', async e => {
     const ft = e.target.closest('[data-feeterms]'); if (ft) { e.preventDefault(); feeTermsModal(ft.dataset.feeterms === 'online'); return; }
     const fb = e.target.closest('[data-feebank]'); if (fb) { e.preventDefault(); feeBankModal(fb.dataset.feebank, true); return; }
     const sh = e.target.closest('[data-ship]'); if (sh) { e.preventDefault(); feeShipModal(sh.dataset.ship); return; }
+    const af = e.target.closest('[data-acform]'); if (af) { e.preventDefault(); const r = { id: af.dataset.acform, class: { name: af.closest('.card').querySelector('h2').textContent.replace(/^📝\s*/, '').replace(/\s*수강료.*$/, '') } }; af.closest('.card').outerHTML = acForm(r); return; }
+    const as = e.target.closest('[data-acsend]'); if (as) {
+      const id = as.dataset.acsend, ph = root.querySelector(`[data-acphone="${id}"]`)?.value || '';
+      if (!root.querySelector(`[data-acagree="${id}"]`)?.checked) return toast('동의에 체크해 주세요', 'err');
+      busy(as, true, '신청 중…');
+      const { error } = await sb.rpc('give_academy_consent', { p_roster: id, p_phone: ph });
+      busy(as, false);
+      if (error) return toast(error.message || '신청하지 못했어요', 'err');
+      toast('신청했습니다. 학원에서 결제 링크가 문자로 갑니다.'); return route();
+    }
     const b = e.target.closest('[data-feepay]'); if (!b) return;
     if (!root.querySelector('[data-feeagree]')?.checked) return toast('판매·환불 안내를 확인하고 체크해 주세요', 'err');
     let method = null;
