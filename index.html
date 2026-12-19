@@ -994,7 +994,7 @@ function videoOpenCard() {
   const i = days.findIndex(d => d >= kst);
   if (i < 0) return '';
   const head = days[i] === kst ? `오늘 <b>${i + 1}회차 영상(3강)</b>이 공개됩니다.` : `<b>${i + 1}회차 영상(3강)</b>은 <b>${fmt(days[i])}</b>에 공개됩니다.`;
-  return `<div class="card" style="border:2px solid var(--primary)"><p style="margin:0">📅 ${head}</p><p class="small muted" style="margin:4px 0 0">매주 ${wd}요일에 3강씩, 총 4회 공개됩니다.</p></div>`;
+  return `<div class="card" style="border:2px solid var(--primary)"><p style="margin:0">📅 ${head}</p><p class="small muted" style="margin:4px 0 0">매주 ${wd}요일에 3강씩, 총 4회 공개됩니다. <a href="#" data-feeterms="online">환불 규정 보기</a></p></div>`;
 }
 
 // 📺 이번 주 영상: 가장 최근에 올라온 영상 묶음(8일 안)을 순서대로 안내해요
@@ -3917,11 +3917,11 @@ async function parentFeeCard(childId) {
 
 // 💳 교재비 카드 결제 (페이앱) — 학생·학부모 중 한 명만 결제
 // 판매·환불 안내: 선생님 설정(app_settings.fee_terms)에서 읽어요 — 한 줄에 '제목 내용'
-async function feeTermsModal() {
+async function feeTermsModal(online) {
   let t = '';
-  try { t = (await q(sb.from('app_settings').select('value').eq('key', 'fee_terms').maybeSingle()))?.value || ''; } catch (_) {}
+  try { t = (await q(sb.from('app_settings').select('value').eq('key', online ? 'fee_terms_online' : 'fee_terms').maybeSingle()))?.value || ''; } catch (_) {}
   const lines = String(t).split('\n').map(l => l.trim()).filter(Boolean).map(l => { const k = l.match(/^(\S+)\s+(.*)$/); return `<p class="small">${k ? `<b>${esc(k[1])}</b> ${esc(k[2])}` : esc(l)}</p>`; });
-  modal(`<h2>교재 구매 안내</h2>${lines.join('') || '<p class="small muted">안내 문구가 아직 없습니다.</p>'}<div class="flex wrap" style="margin-top:10px"><button class="btn" data-close>닫기</button></div>`);
+  modal(`<h2>${online ? '판매·환불 안내' : '교재 구매 안내'}</h2>${lines.join('') || '<p class="small muted">안내 문구가 아직 없습니다.</p>'}<div class="flex wrap" style="margin-top:10px"><button class="btn" data-close>닫기</button></div>`);
 }
 async function feePayCard(profileId, who) {
   const ro = await q(sb.from('roster').select('id, name').eq('profile_id', profileId));
@@ -3949,12 +3949,12 @@ async function feePayCard(profileId, who) {
   };
   const open = items.some(x => !x.paid_at && !['paid', 'bank_wait', 'refunded'].includes(x.pay_status));
   return `<div class="card" style="${open ? 'border:2px solid var(--primary)' : ''}"><h2 style="margin-top:0">📚 교재비</h2>${items.map(row).join('')}
-    ${open ? `<label class="inline small" style="margin:10px 0 0"><input type="checkbox" data-feeagree> <a href="#" data-feeterms>판매·환불 안내와 개인정보 처리</a>를 확인했어요</label>
+    ${open ? `<label class="inline small" style="margin:10px 0 0"><input type="checkbox" data-feeagree> <a href="#" data-feeterms="${items.some(x => x.fee?.ship) ? 'online' : ''}">판매·환불 안내와 개인정보 처리</a>를 확인했어요</label>
       <p class="small muted" style="margin:6px 0 0">학부모님과 학생 중 한 명만 결제하면 됩니다. ${items.some(x => x.fee?.ship) ? '결제 후 배송지를 적어 주시면 개강 직전 택배로 보내 드립니다.' : '교재는 수업 시간에 나누어 드립니다.'}</p>` : ''}</div>`;
 }
 function wireFeePay(root) {
   root.addEventListener('click', async e => {
-    if (e.target.closest('[data-feeterms]')) { e.preventDefault(); feeTermsModal(); return; }
+    const ft = e.target.closest('[data-feeterms]'); if (ft) { e.preventDefault(); feeTermsModal(ft.dataset.feeterms === 'online'); return; }
     const fb = e.target.closest('[data-feebank]'); if (fb) { e.preventDefault(); feeBankModal(fb.dataset.feebank, true); return; }
     const sh = e.target.closest('[data-ship]'); if (sh) { e.preventDefault(); feeShipModal(sh.dataset.ship); return; }
     const b = e.target.closest('[data-feepay]'); if (!b) return;
