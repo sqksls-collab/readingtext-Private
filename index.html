@@ -1006,8 +1006,8 @@ function videoOpenCard() {
   const fmt = iso => { const d = new Date(iso + 'T00:00:00Z'); return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일(${WD[d.getUTCDay()]})`; };
   const i = days.findIndex(d => d >= kst);
   if (i < 0) return '';
-  const head = days[i] === kst ? `오늘 <b>${i + 1}회차 영상(3강)</b>이 공개됩니다.` : `<b>${i + 1}회차 영상(3강)</b>은 <b>${fmt(days[i])}</b>에 공개됩니다.`;
-  return `<div class="card" style="border:2px solid var(--primary)"><p style="margin:0">📅 ${head}</p><p class="small muted" style="margin:4px 0 0">매주 ${wd}요일에 3강씩, 총 4회 공개됩니다. <a href="#" data-feeterms="online">환불 규정 보기</a></p></div>`;
+  const head = days[i] === kst ? `오늘 <b>오전 10시</b>에 <b>${i + 1}회차 영상(3강)</b>이 공개됩니다.` : `<b>${i + 1}회차 영상(3강)</b>은 <b>${fmt(days[i])} 오전 10시</b>에 공개됩니다.`;
+  return `<div class="card" style="border:2px solid var(--primary)"><p style="margin:0">📅 ${head}</p><p class="small muted" style="margin:4px 0 0">매주 ${wd}요일 오전 10시에 3강씩, 총 4회 공개됩니다. <a href="#" data-feeterms="online">환불 규정 보기</a></p></div>`;
 }
 
 // 📺 이번 주 영상: 가장 최근에 올라온 영상 묶음(8일 안)을 순서대로 안내해요
