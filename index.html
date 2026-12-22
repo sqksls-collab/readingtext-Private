@@ -3950,7 +3950,7 @@ async function studentDueCard() {
   const ro = await q(sb.from('roster').select('id').eq('profile_id', uid()));
   if (!ro.length) return '';
   const items = (await q(sb.from('fee_items').select('*, fee:fee_id(title, amount, message, online_pay, auto_assign)').in('roster_id', ro.map(r => r.id)).is('paid_at', null)))
-    .filter(x => !x.fee?.online_pay && x.fee?.auto_assign && x.pay_status !== 'refunded');
+    .filter(x => !x.fee?.online_pay && (x.fee?.auto_assign || /수강료/.test(x.fee?.title || '')) && x.pay_status !== 'refunded');
   if (!items.length) return '';
   return `<div class="card" style="border:2px solid var(--bad)"><h2 style="margin-top:0">결제 안내</h2>${items.map(x => `<div class="flex between" style="padding:8px 0;border-bottom:1px solid var(--line)">
     <span>${esc(x.fee?.title || '')}</span><span><b>${won(x.fee?.amount)}</b> ${badge('미납', 'bad')}</span></div>`).join('')}
@@ -3975,9 +3975,9 @@ async function feeTermsModal(online) {
   modal(`<h2>${online ? '판매·환불 안내' : '교재 구매 안내'}</h2>${lines.join('') || '<p class="small muted">안내 문구가 아직 없습니다.</p>'}<div class="flex wrap" style="margin-top:10px"><button class="btn" data-close>닫기</button></div>`);
 }
 async function feePayCard(profileId, who) {
-  const ro = await q(sb.from('roster').select('id, name, class_id, class:class_id(name, academy_pay)').eq('profile_id', profileId));
+  const ro = await q(sb.from('roster').select('id, name, class_id, direct_pay, class:class_id(name, academy_pay)').eq('profile_id', profileId));
   if (!ro.length) return '';
-  const acRo = ro.filter(r => r.class?.academy_pay);
+  const acRo = ro.filter(r => r.class?.academy_pay && !r.direct_pay);
   const acs = acRo.length ? await q(sb.from('academy_consents').select('*').in('roster_id', acRo.map(r => r.id))).catch(() => []) : [];
   const all = await q(sb.from('fee_items').select('id, paid_at, pay_status, pay_role, payer_id, payer_name, roster_id, ship_name, ship_phone, ship_addr, fee:fee_id(title, amount, online_pay, ship)').in('roster_id', ro.map(r => r.id)));
   state.feeItems = Object.fromEntries(all.map(x => [x.id, { ...x, student: ro.find(r => r.id === x.roster_id)?.name || '' }]));
