@@ -3856,7 +3856,7 @@ async function recFees(main, head, cls, B, feeId) {
       <span class="flex wrap" style="gap:6px">${unpaid.length ? `<button class="btn sm" id="fphones">📱 미납 학부모 번호 복사</button>` : ''}${fee.ship ? '<button class="btn sm" id="fship">📦 배송 목록 엑셀</button>' : ''}<button class="btn sm" id="fmsg">알림 문구 수정</button>${unpaid.length ? `<button class="btn sm primary" id="fpush">미납 ${unpaid.length}명 학부모에게 알림</button>` : ''}</span></div>
       <p class="small muted">낸 사람 ${rows.length - unpaid.length} / ${rows.length}명</p>
       ${rows.map(({ x, r }) => `<div class="flex between" style="padding:8px 0;border-bottom:1px solid var(--line);gap:8px">
-        <span><b>${esc(r.name)}</b>${fee.ship && (x.paid_at || x.pay_status === 'paid') && x.pay_status !== 'refunded' ? (x.ship_addr ? ` <span class="small muted">📦 ${esc(x.ship_name || '')} ${esc(x.ship_phone || '')} · ${esc(x.ship_addr)}</span>` : ` ${badge('배송지 미입력', 'warn')}`) : ''} ${x.pay_status === 'refunded' ? badge('환불됨') : x.paid_at ? badge(`납부 ${REC.md(x.paid_at)}${x.pay_status === 'paid' ? ` · ${x.paid_amount ? '카드' : '계좌'}(${x.pay_role === 'parent' ? '학부모' : '학생'})` : ''}`, 'ok') : x.pay_status === 'bank_wait' ? badge(`🏦 입금 확인 대기 · ${x.pay_role === 'parent' ? '학부모' : '학생'} ${esc(x.payer_name || '')} · ${fmtDate(x.pay_started_at)}`, 'bad') : x.pay_status === 'pending' ? badge(`카드 결제 중 · ${x.pay_role === 'parent' ? '학부모' : '학생'} ${esc(x.payer_name || '')}`, 'warn') : badge('미납', 'bad')}${x.notified_at ? ` <span class="small muted">알림 ${fmtDate(x.notified_at)}</span>` : ''}</span>
+        <span><b>${esc(r.name)}</b>${fee.ship && (x.paid_at || ['paid', 'bank_wait'].includes(x.pay_status)) && x.pay_status !== 'refunded' ? (x.ship_addr ? ` <span class="small muted">${!x.paid_at && x.pay_status === 'bank_wait' ? '(입금 확인 전) ' : ''}📦 ${esc(x.ship_name || '')} ${esc(x.ship_phone || '')} · ${esc(x.ship_addr)}</span>` : ` ${badge('배송지 미입력', 'warn')}`) : ''} ${x.pay_status === 'refunded' ? badge('환불됨') : x.paid_at ? badge(`납부 ${REC.md(x.paid_at)}${x.pay_status === 'paid' ? ` · ${x.paid_amount ? '카드' : '계좌'}(${x.pay_role === 'parent' ? '학부모' : '학생'})` : ''}`, 'ok') : x.pay_status === 'bank_wait' ? badge(`🏦 입금 확인 대기 · ${x.pay_role === 'parent' ? '학부모' : '학생'} ${esc(x.payer_name || '')} · ${fmtDate(x.pay_started_at)}`, 'bad') : x.pay_status === 'pending' ? badge(`카드 결제 중 · ${x.pay_role === 'parent' ? '학부모' : '학생'} ${esc(x.payer_name || '')}`, 'warn') : badge('미납', 'bad')}${x.notified_at ? ` <span class="small muted">알림 ${fmtDate(x.notified_at)}</span>` : ''}</span>
         <span class="flex" style="gap:6px">${['pending', 'bank_wait'].includes(x.pay_status) && !x.paid_at ? `<button class="btn sm" data-unpend="${x.id}" title="결제를 시작만 하고 끝내지 않았을 때">결제 중 풀기</button>` : ''}${x.paid_at ? `<button class="btn sm" data-unpay="${x.id}">취소</button>` : `<button class="btn sm primary" data-pay="${x.id}">✓ 냄</button>${r.parent_phone ? `<a class="btn sm" href="#" data-fsms="${x.id}">📱</a>` : ''}`}
           ${isHead() ? `<button class="btn sm" data-fdel="${x.id}">제외</button>` : ''}</span></div>`).join('') || empty('청구 대상이 없어요')}
       ${isHead() ? '<p style="margin-bottom:0"><button class="btn sm danger" id="feedel">이 교재비 삭제</button></p>' : ''}</div>` : `<div class="card">${empty('아직 교재비가 없어요')}</div>`}`;
@@ -3888,7 +3888,7 @@ async function recFees(main, head, cls, B, feeId) {
     copy([...new Set(ph)].join(', ')); toast(`${ph.length}명 번호를 복사했어요${none.length ? ` · 번호 없음: ${none.join(', ')}` : ''}`);
   });
   main.querySelector('#fship')?.addEventListener('click', () => downloadCSV(`${cls.name} 교재 배송.csv`, [['학생', '받는 분', '연락처', '주소', '결제일'],
-    ...rows.filter(({ x }) => x.ship_addr && x.pay_status !== 'refunded').map(({ x, r }) => [r.name, x.ship_name, x.ship_phone, x.ship_addr, x.paid_at || ''])]));
+    ...rows.filter(({ x }) => x.ship_addr && x.pay_status !== 'refunded' && (x.paid_at || x.pay_status === 'paid')).map(({ x, r }) => [r.name, x.ship_name, x.ship_phone, x.ship_addr, x.paid_at || ''])]));
   main.querySelector('#fmsg')?.addEventListener('click', () => {
     const m = modal(`<h2>알림 문구</h2><p class="small muted" style="margin-top:0">{이름} {항목} {금액}은 자동으로 바뀌어요. 입금 계좌 등을 적어 두세요.</p>
       <textarea id="fm" style="min-height:160px">${esc(fee.message || feeMsg({ title: '{항목}', amount: 0 }, '{이름}').replace('0원', '{금액}'))}</textarea>
@@ -3982,19 +3982,20 @@ async function feePayCard(profileId, who) {
   const all = await q(sb.from('fee_items').select('id, paid_at, pay_status, pay_role, payer_id, payer_name, roster_id, ship_name, ship_phone, ship_addr, fee:fee_id(title, amount, online_pay, ship)').in('roster_id', ro.map(r => r.id)));
   state.feeItems = Object.fromEntries(all.map(x => [x.id, { ...x, student: ro.find(r => r.id === x.roster_id)?.name || '' }]));
   const wk = Date.now() - 5 * 864e5;
-  const needShip = x => x.fee?.ship && (x.paid_at || x.pay_status === 'paid') && x.pay_status !== 'refunded' && !x.ship_addr;
+  const needShip = x => x.fee?.ship && (x.paid_at || ['paid', 'bank_wait'].includes(x.pay_status)) && x.pay_status !== 'refunded' && !x.ship_addr;
   const items = all.filter(x => x.fee?.online_pay && (!x.paid_at || new Date(x.paid_at).getTime() >= wk || needShip(x) || (x.fee?.ship && x.ship_addr)));
   if (!items.length) return '';
+  const shipBlock = x => (!x.fee?.ship ? '' : x.ship_addr
+        ? `<p class="small" style="margin:4px 0 0">📦 배송지: ${esc(x.ship_name || '')} · ${esc(x.ship_addr)} <a href="#" data-ship="${x.id}">수정</a></p>`
+        : `<div class="card" style="background:var(--bg);margin:8px 0 0;border:2px solid var(--primary)"><p style="margin:0"><b>📦 배송지를 적어 주세요</b></p><p class="small muted" style="margin:4px 0 8px">배송지를 적어 주셔야 교재가 발송됩니다. <b>${SHIP_DEADLINE}까지</b> 적어 주시면 개강 전에 받으실 수 있고, 이후에는 연휴로 배송이 늦어질 수 있습니다.</p><button class="btn primary" data-ship="${x.id}">배송지 입력하기</button></div>`);
   const row = x => {
     const mine = x.payer_id === uid();
     if (x.pay_status === 'refunded') return `<div class="feerow"><span><b>${esc(x.fee.title)}</b> · ${won(x.fee.amount)}</span><span>${badge('환불 완료')}</span></div>
       <p class="small muted" style="margin:4px 0 0">카드사 일정에 따라 3~7일 안에 완료됩니다.</p>`;
     if (x.paid_at || x.pay_status === 'paid') return `<div class="feerow"><span><b>${esc(x.fee.title)}</b> · ${won(x.fee.amount)}</span><span>${badge(`결제 완료 ✓ (${x.pay_role === 'parent' ? '학부모' : x.pay_role === 'student' ? '학생' : '현장'})`, 'ok')}</span></div>`
-      + (!x.fee?.ship ? '' : x.ship_addr
-        ? `<p class="small" style="margin:4px 0 0">📦 배송지: ${esc(x.ship_name || '')} · ${esc(x.ship_addr)} <a href="#" data-ship="${x.id}">수정</a></p>`
-        : `<div class="card" style="background:var(--bg);margin:8px 0 0;border:2px solid var(--primary)"><p style="margin:0"><b>📦 배송지를 적어 주세요</b></p><p class="small muted" style="margin:4px 0 8px">배송지를 적어 주셔야 교재가 발송됩니다. <b>${SHIP_DEADLINE}까지</b> 적어 주시면 개강 전에 받으실 수 있고, 이후에는 연휴로 배송이 늦어질 수 있습니다.</p><button class="btn primary" data-ship="${x.id}">배송지 입력하기</button></div>`);
+      + shipBlock(x);
     if (x.pay_status === 'bank_wait') return `<div class="feerow"><span><b>${esc(x.fee.title)}</b> · ${won(x.fee.amount)}</span><span>${badge(`입금 확인 중 (${x.pay_role === 'parent' ? '학부모' : '학생'})`, 'warn')}</span></div>
-      <p class="small muted" style="margin:4px 0 0">입금이 확인되면 '결제 완료'로 바뀝니다.${mine ? ' <a href="#" data-feebank="' + x.id + '">계좌 다시 보기</a>' : ''}</p>`;
+      <p class="small muted" style="margin:4px 0 0">입금이 확인되면 '결제 완료'로 바뀝니다.${mine ? ' <a href="#" data-feebank="' + x.id + '">계좌 다시 보기</a>' : ''}</p>` + shipBlock(x);
     if (x.pay_status === 'pending' && !mine) return `<div class="feerow"><span><b>${esc(x.fee.title)}</b> · ${won(x.fee.amount)}</span><span>${badge(`${x.pay_role === 'parent' ? '학부모님' : '학생'}이 결제 중`, 'warn')}</span></div>
       <p class="small muted" style="margin:4px 0 0">중복 결제를 막기 위해 다른 분은 결제할 수 없습니다.</p>`;
     return `<div class="feerow"><span><b>${esc(x.fee.title)}</b> · ${won(x.fee.amount)}${x.pay_status === 'pending' ? ` ${badge('결제 진행 중', 'warn')}` : ''}</span>
