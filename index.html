@@ -3967,6 +3967,7 @@ async function recFees(main, head, cls, B, feeId) {
   const its = fee ? items.filter(x => x.fee_id === fee.id) : [];
   const rows = its.map(x => ({ x, r: B.rosterById[x.roster_id] })).filter(y => y.r).sort((a, b) => (!!a.x.paid_at - !!b.x.paid_at) || a.r.name.localeCompare(b.r.name));
   const unpaid = rows.filter(y => !y.x.paid_at && y.x.pay_status !== 'refunded');
+  const canShip = x => fee?.ship && x.ship_addr && !x.shipped_at && x.pay_status !== 'refunded' && (x.paid_at || x.pay_status === 'paid');
   main.innerHTML = head + `
     <div class="card" style="padding:12px 14px"><label style="margin:0">🔍 학생 이름으로 찾기 <span class="muted small">(모든 반의 교재비·수강료)</span><input id="fsearch" placeholder="예: 김서아" autocomplete="off"></label><div id="fsres"></div></div>
     <div class="flex wrap" style="gap:6px;margin-bottom:12px">${[['book', '📚 교재비'], ['tuition', '💰 수강료']].map(([k, l]) => { const n = kUnpaid(k);
@@ -3975,11 +3976,12 @@ async function recFees(main, head, cls, B, feeId) {
       return `<a class="btn sm ${f.id === fee.id ? 'primary' : ''}" href="#/t/fees/${cls.id}/${f.id}">${esc(f.title)}${n ? ` · 미납 ${n}` : ' ✓'}</a>`; }).join('')}</div>
     <div class="card"><div class="flex between wrap"><h2 style="margin:0">${esc(fee.title)} <span class="muted small">${won(fee.amount)}</span>${fee.online_pay ? ' ' + badge('💳 앱 결제', 'blue') : ''}</h2>
       <span class="flex wrap" style="gap:6px">${unpaid.length ? `<button class="btn sm" id="fphones">📱 미납 학부모 번호 복사</button>` : ''}${fee.ship ? '<button class="btn sm" id="fship">📦 배송 목록 엑셀</button>' : ''}<button class="btn sm" id="fmsg">알림 문구 수정</button>${unpaid.length ? `<button class="btn sm primary" id="fpush">미납 ${unpaid.length}명 학부모에게 알림</button>` : ''}</span></div>
-      <p class="small muted">낸 사람 ${rows.length - unpaid.length} / ${rows.length}명</p>
+      <p class="small muted">낸 사람 ${rows.length - unpaid.length} / ${rows.length}명${fee.ship ? ` · 발송 ${rows.filter(y => y.x.shipped_at).length}명` : ''}</p>
       ${rows.map(({ x, r }) => `<div class="flex between" style="padding:8px 0;border-bottom:1px solid var(--line);gap:8px">
-        <span><b>${esc(r.name)}</b>${fee.ship && (x.paid_at || ['paid', 'bank_wait'].includes(x.pay_status)) && x.pay_status !== 'refunded' ? (x.ship_addr ? ` <span class="small muted">${!x.paid_at && x.pay_status === 'bank_wait' ? '(입금 확인 전) ' : ''}📦 ${esc(x.ship_name || '')} ${esc(x.ship_phone || '')} · ${esc(x.ship_addr)}</span>` : ` ${badge('배송지 미입력', 'warn')}`) : ''} ${x.pay_status === 'refunded' ? badge('환불됨') : x.paid_at ? badge(`납부 ${REC.md(x.paid_at)}${x.pay_status === 'paid' ? ` · ${x.paid_amount ? '카드' : '계좌'}(${x.pay_role === 'parent' ? '학부모' : '학생'})` : ''}`, 'ok') : x.pay_status === 'bank_wait' ? badge(`🏦 입금 확인 대기 · ${x.pay_role === 'parent' ? '학부모' : '학생'} ${esc(x.payer_name || '')} · ${fmtDate(x.pay_started_at)}`, 'bad') : x.pay_status === 'pending' ? badge(`카드 결제 중 · ${x.pay_role === 'parent' ? '학부모' : '학생'} ${esc(x.payer_name || '')}`, 'warn') : badge('미납', 'bad')}${x.notified_at ? ` <span class="small muted">알림 ${fmtDate(x.notified_at)}</span>` : ''}</span>
+        <span>${canShip(x) ? `<input type="checkbox" data-shsel="${x.id}" style="width:auto;margin-right:6px">` : ''}<b>${esc(r.name)}</b>${x.shipped_at ? ' ' + badge('📦 ' + REC.md(new Date(new Date(x.shipped_at).getTime() + 9 * 36e5).toISOString().slice(0, 10)) + ' 발송', 'blue') + ` <a href="#" class="small" data-unship="${x.id}">발송 취소</a>` : ''}${fee.ship && (x.paid_at || ['paid', 'bank_wait'].includes(x.pay_status)) && x.pay_status !== 'refunded' ? (x.ship_addr ? ` <span class="small muted">${!x.paid_at && x.pay_status === 'bank_wait' ? '(입금 확인 전) ' : ''}📦 ${esc(x.ship_name || '')} ${esc(x.ship_phone || '')} · ${esc(x.ship_addr)}</span>` : ` ${badge('배송지 미입력', 'warn')}`) : ''} ${x.pay_status === 'refunded' ? badge('환불됨') : x.paid_at ? badge(`납부 ${REC.md(x.paid_at)}${x.pay_status === 'paid' ? ` · ${x.paid_amount ? '카드' : '계좌'}(${x.pay_role === 'parent' ? '학부모' : '학생'})` : ''}`, 'ok') : x.pay_status === 'bank_wait' ? badge(`🏦 입금 확인 대기 · ${x.pay_role === 'parent' ? '학부모' : '학생'} ${esc(x.payer_name || '')} · ${fmtDate(x.pay_started_at)}`, 'bad') : x.pay_status === 'pending' ? badge(`카드 결제 중 · ${x.pay_role === 'parent' ? '학부모' : '학생'} ${esc(x.payer_name || '')}`, 'warn') : badge('미납', 'bad')}${x.notified_at ? ` <span class="small muted">알림 ${fmtDate(x.notified_at)}</span>` : ''}</span>
         <span class="flex" style="gap:6px">${['pending', 'bank_wait'].includes(x.pay_status) && !x.paid_at ? `<button class="btn sm" data-unpend="${x.id}" title="결제를 시작만 하고 끝내지 않았을 때">결제 중 풀기</button>` : ''}${x.paid_at ? `<button class="btn sm" data-unpay="${x.id}">취소</button>` : `<button class="btn sm primary" data-pay="${x.id}">✓ 냄</button>${r.parent_phone ? `<a class="btn sm" href="#" data-fsms="${x.id}">📱</a>` : ''}`}
           ${isHead() ? `<button class="btn sm" data-fdel="${x.id}">제외</button>` : ''}</span></div>`).join('') || empty('청구 대상이 없어요')}
+      <div id="shbulk"></div>
       ${isHead() ? `<p style="margin-bottom:0"><button class="btn sm danger" id="feedel">이 ${kind === 'tuition' ? '수강료' : '교재비'} 삭제</button></p>` : ''}</div>` : `<div class="card">${empty(kind === 'tuition' ? '아직 수강료 항목이 없어요' : '아직 교재비가 없어요')}</div>`}
     <details class="card"${fee ? '' : ' open'}><summary style="font-weight:700;cursor:pointer">＋ 새 ${kind === 'tuition' ? '수강료' : '교재비'} 만들기</summary><div style="margin-top:12px"><form id="ff" class="flex wrap" style="align-items:flex-end">
       <label style="margin:0;flex:1;min-width:150px">항목<input name="title" placeholder="${kind === 'tuition' ? '예: 1월 수강료 (제목에 \'수강료\'를 넣어 주세요)' : '예: 11월 매무새 교재비'}" required></label>
@@ -4039,7 +4041,24 @@ async function recFees(main, head, cls, B, feeId) {
     copy([...new Set(ph)].join(', ')); toast(`${ph.length}명 번호를 복사했어요${none.length ? ` · 번호 없음: ${none.join(', ')}` : ''}`);
   });
   main.querySelector('#fship')?.addEventListener('click', () => downloadCSV(`${cls.name} 교재 배송.csv`, [['학생', '받는 분', '연락처', '주소', '결제일'],
-    ...rows.filter(({ x }) => x.ship_addr && x.pay_status !== 'refunded' && (x.paid_at || x.pay_status === 'paid')).map(({ x, r }) => [r.name, x.ship_name, x.ship_phone, x.ship_addr, x.paid_at || ''])]));
+    ...rows.filter(({ x }) => x.ship_addr && !x.shipped_at && x.pay_status !== 'refunded' && (x.paid_at || x.pay_status === 'paid')).map(({ x, r }) => [r.name, x.ship_name, x.ship_phone, x.ship_addr, x.paid_at || ''])]));
+  // 📦 발송 완료 표시 (여러 명 한 번에) · 학생·학부모 알림
+  const shSel = new Set();
+  const drawSh = () => { const b = main.querySelector('#shbulk'); if (b) b.innerHTML = shSel.size ? `<div class="bulk flex between wrap" style="margin-top:10px"><b>${shSel.size}명 선택</b><button class="btn sm primary" id="shdo">📦 발송 완료로 표시</button></div><p class="small muted" style="margin:6px 0 0">발송 완료로 표시하면 학생·학부모에게 알림이 가고, 배송지는 더 고칠 수 없어요.</p>` : ''; };
+  main.addEventListener('change', e => { const c = e.target.closest('[data-shsel]'); if (!c) return; c.checked ? shSel.add(c.dataset.shsel) : shSel.delete(c.dataset.shsel); drawSh(); });
+  main.addEventListener('click', async e => {
+    const un = e.target.closest('[data-unship]');
+    if (un) { e.preventDefault(); if (!confirm('발송 표시를 취소할까요? (알림은 이미 갔을 수 있어요)')) return;
+      await q(sb.from('fee_items').update({ shipped_at: null }).eq('id', un.dataset.unship)); toast('발송 표시를 취소했어요'); return route(); }
+    if (e.target.id !== 'shdo') return;
+    const ids = [...shSel], btn = e.target; busy(btn, true, '표시 중…');
+    try {
+      await q(sb.from('fee_items').update({ shipped_at: new Date().toISOString() }).in('id', ids));
+      const uids = [...new Set(rows.filter(y => shSel.has(y.x.id)).map(y => y.r.profile_id).filter(Boolean))];
+      if (uids.length) await q(sb.from('scheduled_pushes').insert({ label: '교재 발송', user_ids: uids, include_parents: true, title: SITE_NAME, body: `📦 교재(${fee.title})를 오늘 보냈어요. 받으시면 바로 수업 준비해 주세요!`, url: './', send_at: new Date().toISOString() })).catch(() => toast('알림은 보내지 못했어요', 'err'));
+      toast(`${ids.length}명 발송 완료로 표시했어요`); route();
+    } catch (err) { busy(btn, false); }
+  });
   main.querySelector('#fmsg')?.addEventListener('click', () => {
     const m = modal(`<h2>알림 문구</h2><p class="small muted" style="margin-top:0">{이름} {항목} {금액}은 자동으로 바뀌어요. 입금 계좌 등을 적어 두세요.</p>
       <textarea id="fm" style="min-height:160px">${esc(fee.message || feeMsg({ title: '{항목}', amount: 0 }, '{이름}').replace('0원', '{금액}'))}</textarea>
@@ -4130,13 +4149,15 @@ async function feePayCard(profileId, who) {
   if (!ro.length) return '';
   const acRo = ro.filter(r => r.class?.academy_pay && !r.direct_pay);
   const acs = acRo.length ? await q(sb.from('academy_consents').select('*').in('roster_id', acRo.map(r => r.id))).catch(() => []) : [];
-  const all = await q(sb.from('fee_items').select('id, paid_at, pay_status, pay_role, payer_id, payer_name, roster_id, ship_name, ship_phone, ship_addr, fee:fee_id(title, amount, online_pay, ship)').in('roster_id', ro.map(r => r.id)));
+  const all = await q(sb.from('fee_items').select('id, paid_at, pay_status, pay_role, payer_id, payer_name, roster_id, ship_name, ship_phone, ship_addr, shipped_at, fee:fee_id(title, amount, online_pay, ship)').in('roster_id', ro.map(r => r.id)));
   state.feeItems = Object.fromEntries(all.map(x => [x.id, { ...x, student: ro.find(r => r.id === x.roster_id)?.name || '' }]));
   const wk = Date.now() - 5 * 864e5;
   const needShip = x => x.fee?.ship && (x.paid_at || ['paid', 'bank_wait'].includes(x.pay_status)) && x.pay_status !== 'refunded' && !x.ship_addr;
   const items = all.filter(x => x.fee?.online_pay && (!x.paid_at || new Date(x.paid_at).getTime() >= wk || needShip(x) || (x.fee?.ship && x.ship_addr)));
   if (!items.length) return '';
-  const shipBlock = x => (!x.fee?.ship ? '' : x.ship_addr
+  const shipBlock = x => (!x.fee?.ship ? '' : x.shipped_at
+        ? `<div style="background:#eef5f1;border-radius:10px;padding:10px 12px;margin-top:8px;font-size:13px"><b>📦 ${mdW(new Date(new Date(x.shipped_at).getTime() + 9 * 36e5).toISOString().slice(0, 10))} 교재를 보냈어요</b><br><span class="muted">${esc(x.ship_name || '')} · ${esc(x.ship_addr || '')}</span><br><span class="muted small">연말 연휴로 도착이 조금 늦어질 수 있어요.</span></div>`
+        : x.ship_addr
         ? `<p class="small" style="margin:4px 0 0">📦 배송지: ${esc(x.ship_name || '')} · ${esc(x.ship_addr)} <a href="#" data-ship="${x.id}">수정</a></p>`
         : `<div class="card" style="background:var(--bg);margin:8px 0 0;border:2px solid var(--primary)"><p style="margin:0"><b>📦 배송지를 적어 주세요</b></p><p class="small muted" style="margin:4px 0 8px">배송지를 적어 주셔야 교재가 발송됩니다. <b>${SHIP_DEADLINE}까지</b> 적어 주시면 개강 전에 받으실 수 있고, 이후에는 연휴로 배송이 늦어질 수 있습니다.</p><button class="btn primary" data-ship="${x.id}">배송지 입력하기</button></div>`);
   const row = x => {
