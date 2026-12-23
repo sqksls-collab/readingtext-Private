@@ -225,6 +225,9 @@ details summary{cursor:pointer;color:var(--primary);font-size:13px}
 .hello-star img{filter:drop-shadow(0 0 10px #f5d77a)}
 .hello-star i{position:absolute;top:-6px;right:-8px;font-style:normal;font-size:18px}
 .aprow{padding:10px;border-bottom:1px solid var(--line)}.aprow.warn{background:var(--warn-weak);border-radius:10px}
+.subnav{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 14px}.subnav a{padding:7px 13px;border-radius:10px;background:#fff;border:1px solid var(--line);font-size:14px;color:var(--text)}
+.subnav a.on{background:var(--primary-weak);border-color:var(--primary);color:var(--primary);font-weight:700}
+.nav a.navmoney:not(.on){border:2px solid #d97706;color:#b45309;font-weight:700}
 .todo{display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:12px;background:#fff;border:1px solid var(--line);margin-bottom:8px;color:var(--text)}
 .todo .n{margin-left:auto;color:var(--primary);white-space:nowrap}.todo.hot{border:2px solid var(--primary)}
 .statbtn{cursor:pointer}.statbtn:hover{outline:2px solid var(--primary);outline-offset:-2px}
@@ -578,19 +581,31 @@ async function route() {
   }
 }
 
+// 선생님 메뉴 묶음: 👥 학생 = 명단·가입 승인·반 설정 / 📚 수업 자료 = 영상·숙제·테스트 / 🏠 홈 = 대시보드·미흡 현황
+const NAV_SUB = {
+  '/t/roster': [['/t/roster', '명단'], ['/t/students', '가입 승인·학생 관리'], ['/t/classes', '반 설정']],
+  '/t/videos': [['/t/videos', '영상'], ['/t/assignments', '숙제'], ['/t/vocab', '테스트']],
+  '/t': [['/t', '오늘 할 일'], ['/t/todo', '미흡 현황']]
+};
+const navGroup = a => ({ '/t/students': '/t/roster', '/t/classes': '/t/roster', '/t/assignments': '/t/videos', '/t/vocab': '/t/videos', '/t/todo': '/t' })[a] || a;
+function subNav(active) {
+  const g = navGroup(active), sub = NAV_SUB[g]; if (!sub) return '';
+  const pend = g === '/t/roster' ? (state.pendingCount || 0) : 0;
+  return `<div class="subnav">${sub.map(([h, l]) => `<a href="#${h}" class="${h === active ? 'on' : ''}">${l}${h === '/t/students' && pend ? ` <b style="color:var(--bad)">${pend}</b>` : ''}</a>`).join('')}</div>`;
+}
 function layout(active) {
   const p = state.profile, T = isStaff(), P = p.role === 'parent';
   const items = P ? [['/', '홈'], ...(state.kids || []).map(k => ['/child/' + k.id, k.full_name])] : T
-    ? [['/t', '대시보드'], ['/t/todo', '미흡 현황'], ['/t/records', '수업 기록'], ['/t/roster', '학생 명단'], ['/t/students', '학생 관리'], ['/t/videos', '수업 영상'], ['/t/assignments', '숙제'], ['/t/vocab', '테스트'], ['/t/qna', '질문'], ['/t/classes', '반 관리']]
+    ? [['/t/fees', '💰 교재비·수강료'], ['/t', '🏠 홈'], ['/t/records', '📋 수업 기록'], ['/t/roster', '👥 학생'], ['/t/videos', '📚 수업 자료'], ['/t/qna', '❓ 질문']]
     : [['/', '홈'], ['/videos', '수업 영상'], ['/assignments', '숙제'], ['/vocab', '테스트'], ['/qna', '질문'], ['/report', '내 성적']];
   $app.innerHTML = `<div class="layout">
     <aside class="side"><img src="icons/emblem.png" alt="송지희 국어" class="m-logo"><div class="brand"><img src="icons/logo-horizontal.png" alt="${esc(SITE_NAME)}">${VERSION_TAG ? `<small>${VERSION_TAG}</small>` : ''}</div>
-      <nav class="nav">${items.map(([h, l]) => `<a href="#${h}" class="${h === active ? 'on' : ''}">${l}</a>`).join('')}
+      <nav class="nav">${items.map(([h, l]) => `<a href="#${h}" class="${h === (T ? navGroup(active) : active) ? 'on' : ''}${h === '/t/fees' ? ' navmoney' : ''}">${l}</a>`).join('')}
         ${isStandalone() ? '' : '<a href="#" class="mobile-only" data-install>📱 앱 설치</a>'}<a href="#" class="mobile-only" data-logout>로그아웃</a></nav>
       <div class="me"><b>${esc(p.full_name || p.email)}</b><br>${T ? (isHead() ? '선생님' : '조교') : P ? '학부모' : esc(className(p.class_id) || '반 미배정')}<br>
         ${isStandalone() ? '' : '<a href="#" data-install>📱 앱 설치</a> · '}<a href="#" data-logout>로그아웃</a></div>
     </aside>
-    <main class="main" id="main"><div class="loading"><img src="icons/emblem.png" alt="">불러오는 중…</div></main></div>`;
+    <main class="main">${T ? subNav(active) : ''}<div id="main"><div class="loading"><img src="icons/emblem.png" alt="">불러오는 중…</div></div></main></div>`;
   $app.querySelectorAll('[data-logout]').forEach(a => a.onclick = async e => {
     e.preventDefault(); if (cleanup) { const c = cleanup; cleanup = null; await c(); }
     await sb.auth.signOut(); location.hash = '/';
@@ -1889,7 +1904,7 @@ async function feeWaitCard(box) {
   const rows = await q(sb.from('fee_items').select('id, payer_name, pay_role, pay_started_at, fee:fee_id(title, amount, class_id), roster:roster_id(name)').eq('pay_status', 'bank_wait').is('paid_at', null)).catch(() => []);
   if (!rows.length) { box.innerHTML = ''; return; }
   box.innerHTML = `<div class="card" style="border:2px solid var(--bad)"><h2 style="margin-top:0">🏦 입금 확인 대기 ${badge(rows.length + '건', 'bad')}</h2>
-    ${rows.map(x => `<a class="row" href="#/t/records/${x.fee?.class_id}/fees"><div class="row-main"><div class="row-title">${esc(x.roster?.name || '')} · ${esc(x.fee?.title || '')} ${won(x.fee?.amount)}</div>
+    ${rows.map(x => `<a class="row" href="#/t/fees/${x.fee?.class_id}"><div class="row-main"><div class="row-title">${esc(x.roster?.name || '')} · ${esc(x.fee?.title || '')} ${won(x.fee?.amount)}</div>
       <div class="row-sub">${x.pay_role === 'parent' ? '학부모' : '학생'} ${esc(x.payer_name || '')} · ${fmtDate(x.pay_started_at)} · 통장 확인 후 '✓ 냄'</div></div><b style="color:var(--primary)">→</b></a>`).join('')}</div>`;
 }
 async function schedCard(box) {
@@ -2021,6 +2036,7 @@ async function teacherRoute([a, b, c, d, e, f]) {
   if (!b) return tDash();
   if (b === 'records') return tRecords(c, d, e, f);
   if (b === 'roster') return tRoster(c, d);
+  if (b === 'fees') return tFees(c, d);
   if (b === 'qna') return tQna(c);
   if (b === 'todo') return tTodo(c);
   if (b === 'quizzes') return c ? tQuizEdit(c) : tQuizList();
@@ -2149,7 +2165,7 @@ function todoRows(t, pendingN, ungradedN) {
   const rows = [
     [t.tq.length, '❓', '새 학생 질문', names(t.tq, x => t.pm[x.user_id]?.full_name), '#/t/qna', true],
     [ungradedN, '✍️', '채점 대기', '사진 숙제', 'act:stGrade'],
-    [t.tfee.length, '🏦', '입금 확인', names(t.tfee, x => x.roster?.name), t.tfee[0] ? `#/t/records/${t.tfee[0].fee?.class_id}/fees` : '#/t'],
+    [t.tfee.length, '🏦', '입금 확인', names(t.tfee, x => x.roster?.name), t.tfee[0] ? `#/t/fees/${t.tfee[0].fee?.class_id}` : '#/t'],
     [pendingN, '🙋', '가입 승인 대기', '이름 확인이 필요한 가입자', 'act:stPending'],
     [t.tbl.length, '📌', '블랙리스트 해결 확인', '', t.tbl[0] ? `#/t/records/${t.tbl[0].roster?.class_id}/black` : '#/t']
   ].filter(r => r[0]);
@@ -2173,6 +2189,7 @@ async function tDash() {
     const vcats = [...new Set(d.vtests.map(t => t.category || '테스트'))];
     const vts = d.vtests.filter(t => new Date(t.open_at) <= Date.now() && (!cls || !t.class_id || t.class_id === cls) && (!vcat || (t.category || '테스트') === vcat));
     const pending = d.profiles.filter(p => p.status === 'pending' && ['student', 'parent'].includes(p.role));
+    state.pendingCount = pending.length;
     let vt = 0, vd = 0, at = 0, ad = 0;
     studs.forEach(s => {
       vids.forEach(v => { if (isTarget(v, s)) { vt++; if (d.prog[key(s.id, v.id)]?.completed) vd++; } });
@@ -2245,6 +2262,7 @@ async function tStudents() {
   const d = await loadTeacherData();
   const f = { cls: '', status: '', q: '', role: '' }, sel = new Set();
   const pendingN = d.profiles.filter(s => s.status === 'pending' && ['student', 'parent'].includes(s.role)).length;
+  state.pendingCount = pendingN;
   if (pendingN) f.status = 'pending';
   main.innerHTML = `<h1 class="page">학생 관리</h1>
     <div class="card"><div class="flex wrap">
@@ -3016,7 +3034,7 @@ function messageModal(r, msg, opts = {}) {
     toast(`학부모 ${data.students?.users ?? pushable.length}명에게 알림을 보냈어요`); mark();
   });
 }
-const recTabs = (cid, on) => `<div class="flex wrap" style="margin-bottom:14px;gap:6px">${[['', '수업일'], ['black', '블랙리스트'], ['month', '월간 요약'], ['fees', '교재비·수강료']]
+const recTabs = (cid, on) => `<div class="flex wrap" style="margin-bottom:14px;gap:6px">${[['', '수업일'], ['black', '블랙리스트'], ['month', '월간 요약'], ]
   .map(([k, l]) => `<a class="btn sm ${on === k ? 'primary' : ''}" href="#/t/records/${cid}${k ? '/' + k : ''}">${l}</a>`).join('')}</div>`;
 
 async function tRecords(cid, sub, extra, extra2) {
@@ -3035,7 +3053,7 @@ async function tRecords(cid, sub, extra, extra2) {
   if (sub === 'day') return recDay(main, head, cls, B, extra);
   if (sub === 'check') return recCheck(main, head, cls, B, extra, extra2);
   if (sub === 'black') return recBlack(main, head, cls, B);
-  if (sub === 'fees') return recFees(main, head, cls, B, extra);
+  if (sub === 'fees') { location.hash = `/t/fees/${cls.id}${extra ? '/' + extra : ''}`; return; }
   if (sub === 'month') return recMonth(main, head, cls, B, extra);
   if (sub === 'roster') { location.hash = '/t/roster/' + cls.id + '/edit'; return; }
   return recDays(main, head, cls, B);
@@ -3841,6 +3859,26 @@ function wireQuizIntro(box, d, qzs, def) {
 const won = n => (+n || 0).toLocaleString('ko-KR') + '원';
 const feeMsg = (f, name) => (f.message || '안녕하세요, 송지희국어입니다.\n{이름} 학생 {항목} {금액} 안내드립니다.\n확인 부탁드립니다. 감사합니다.')
   .replaceAll('{이름}', name).replaceAll('{항목}', f.title).replaceAll('{금액}', won(f.amount));
+// 💰 교재비·수강료 (메뉴): 전체 미납 · 반 선택 · 이름 검색
+async function tFees(cid, feeId) {
+  const main = layout('/t/fees');
+  const classes = state.classes;
+  if (!classes.length) { main.innerHTML = `<h1 class="page">교재비·수강료</h1><div class="card">${empty('먼저 반을 만들어 주세요.')}</div>`; return; }
+  const [allFees, allItems] = await Promise.all([q(sb.from('fees').select('id,class_id,title')), q(sb.from('fee_items').select('fee_id,paid_at,pay_status,roster:roster_id(status)'))]);
+  const isT = f => /수강료|교습비|원비/.test(f?.title || ''), fm = Object.fromEntries(allFees.map(f => [f.id, f]));
+  const open = allItems.filter(x => fm[x.fee_id] && !x.paid_at && x.pay_status !== 'refunded' && x.roster?.status !== '퇴원');
+  const nCls = c => open.filter(x => fm[x.fee_id].class_id === c).length;
+  if (!cid || !classes.find(c => c.id === cid)) { let last = null; try { last = localStorage.getItem('feeClass'); } catch (e) {}
+    const withOpen = classes.find(c => nCls(c.id)); location.hash = '/t/fees/' + (classes.find(c => c.id === last)?.id || withOpen?.id || classes[0].id); return; }
+  try { localStorage.setItem('feeClass', cid); } catch (e) {}
+  const cls = classes.find(c => c.id === cid), B = await loadClassBook(cid);
+  const nB = open.filter(x => !isT(fm[x.fee_id])).length, nT = open.filter(x => isT(fm[x.fee_id])).length, nW = open.filter(x => x.pay_status === 'bank_wait').length;
+  const head = `<h1 class="page">교재비·수강료</h1>
+    <div class="card" style="padding:12px 14px"><b>전체 미납</b> <span class="small">📚 교재비 <b style="color:var(--bad)">${nB}명</b> · 💰 수강료 <b style="color:var(--bad)">${nT}명</b>${nW ? ` · 🏦 입금 확인 대기 <b>${nW}명</b>` : ''}</span></div>
+    <div class="flex wrap" style="gap:6px;margin-bottom:12px">${classes.map(c => { const n = nCls(c.id);
+      return `<a class="btn ${c.id === cid ? 'primary' : ''}" href="#/t/fees/${c.id}">${esc(c.name)}${n ? ` · 미납 ${n}` : allFees.some(f => f.class_id === c.id) ? ' ✓' : ''}</a>`; }).join('')}</div>`;
+  return recFees(main, head, cls, B, feeId);
+}
 async function recFees(main, head, cls, B, feeId) {
   const fees = await q(sb.from('fees').select('*').eq('class_id', cls.id).order('created_at', { ascending: false }));
   const items = fees.length ? await q(sb.from('fee_items').select('*').in('fee_id', fees.map(f => f.id))) : [];
@@ -3855,18 +3893,12 @@ async function recFees(main, head, cls, B, feeId) {
   const its = fee ? items.filter(x => x.fee_id === fee.id) : [];
   const rows = its.map(x => ({ x, r: B.rosterById[x.roster_id] })).filter(y => y.r).sort((a, b) => (!!a.x.paid_at - !!b.x.paid_at) || a.r.name.localeCompare(b.r.name));
   const unpaid = rows.filter(y => !y.x.paid_at && y.x.pay_status !== 'refunded');
-  main.innerHTML = head + recTabs(cls.id, 'fees') + `
+  main.innerHTML = head + `
     <div class="card" style="padding:12px 14px"><label style="margin:0">🔍 학생 이름으로 찾기 <span class="muted small">(모든 반의 교재비·수강료)</span><input id="fsearch" placeholder="예: 김서아" autocomplete="off"></label><div id="fsres"></div></div>
     <div class="flex wrap" style="gap:6px;margin-bottom:12px">${[['book', '📚 교재비'], ['tuition', '💰 수강료']].map(([k, l]) => { const n = kUnpaid(k);
       return `<button class="btn ${k === kind ? 'primary' : ''}" data-fkind="${k}">${l}${n ? ` · 미납 ${n}` : ''}</button>`; }).join('')}</div>
-    <div class="card"><h2 style="margin-top:0">새 ${kind === 'tuition' ? '수강료' : '교재비'}</h2><form id="ff" class="flex wrap" style="align-items:flex-end">
-      <label style="margin:0;flex:1;min-width:150px">항목<input name="title" placeholder="${kind === 'tuition' ? '예: 1월 수강료 (제목에 \'수강료\'를 넣어 주세요)' : '예: 11월 매무새 교재비'}" required></label>
-      <label style="margin:0">금액(원)<input name="amount" type="number" min="0" step="100" style="width:120px" required></label>
-      <label class="inline" style="margin:0 0 10px"><input type="checkbox" name="online"> 💳 앱에서 결제 받기 (카드·계좌 입금)</label>
-      <button class="btn primary">만들기</button></form>
-      <p class="small muted" style="margin-bottom:0">재원생 전원에게 청구돼요. 낼 필요 없는 학생은 만든 뒤 '제외'를 누르면 돼요. 학부모 화면에만 보여요. <b>💳 카드 결제</b>를 켜면 학생·학부모 화면에 결제 버튼이 생기고, 둘 중 한 명만 결제할 수 있어요.</p></div>
     ${fee ? `<div class="flex wrap" style="gap:6px;margin-bottom:12px">${kfees.map(f => { const n = items.filter(x => x.fee_id === f.id && !x.paid_at && x.pay_status !== 'refunded').length;
-      return `<a class="btn sm ${f.id === fee.id ? 'primary' : ''}" href="#/t/records/${cls.id}/fees/${f.id}">${esc(f.title)}${n ? ` · 미납 ${n}` : ' ✓'}</a>`; }).join('')}</div>
+      return `<a class="btn sm ${f.id === fee.id ? 'primary' : ''}" href="#/t/fees/${cls.id}/${f.id}">${esc(f.title)}${n ? ` · 미납 ${n}` : ' ✓'}</a>`; }).join('')}</div>
     <div class="card"><div class="flex between wrap"><h2 style="margin:0">${esc(fee.title)} <span class="muted small">${won(fee.amount)}</span>${fee.online_pay ? ' ' + badge('💳 앱 결제', 'blue') : ''}</h2>
       <span class="flex wrap" style="gap:6px">${unpaid.length ? `<button class="btn sm" id="fphones">📱 미납 학부모 번호 복사</button>` : ''}${fee.ship ? '<button class="btn sm" id="fship">📦 배송 목록 엑셀</button>' : ''}<button class="btn sm" id="fmsg">알림 문구 수정</button>${unpaid.length ? `<button class="btn sm primary" id="fpush">미납 ${unpaid.length}명 학부모에게 알림</button>` : ''}</span></div>
       <p class="small muted">낸 사람 ${rows.length - unpaid.length} / ${rows.length}명</p>
@@ -3874,9 +3906,15 @@ async function recFees(main, head, cls, B, feeId) {
         <span><b>${esc(r.name)}</b>${fee.ship && (x.paid_at || ['paid', 'bank_wait'].includes(x.pay_status)) && x.pay_status !== 'refunded' ? (x.ship_addr ? ` <span class="small muted">${!x.paid_at && x.pay_status === 'bank_wait' ? '(입금 확인 전) ' : ''}📦 ${esc(x.ship_name || '')} ${esc(x.ship_phone || '')} · ${esc(x.ship_addr)}</span>` : ` ${badge('배송지 미입력', 'warn')}`) : ''} ${x.pay_status === 'refunded' ? badge('환불됨') : x.paid_at ? badge(`납부 ${REC.md(x.paid_at)}${x.pay_status === 'paid' ? ` · ${x.paid_amount ? '카드' : '계좌'}(${x.pay_role === 'parent' ? '학부모' : '학생'})` : ''}`, 'ok') : x.pay_status === 'bank_wait' ? badge(`🏦 입금 확인 대기 · ${x.pay_role === 'parent' ? '학부모' : '학생'} ${esc(x.payer_name || '')} · ${fmtDate(x.pay_started_at)}`, 'bad') : x.pay_status === 'pending' ? badge(`카드 결제 중 · ${x.pay_role === 'parent' ? '학부모' : '학생'} ${esc(x.payer_name || '')}`, 'warn') : badge('미납', 'bad')}${x.notified_at ? ` <span class="small muted">알림 ${fmtDate(x.notified_at)}</span>` : ''}</span>
         <span class="flex" style="gap:6px">${['pending', 'bank_wait'].includes(x.pay_status) && !x.paid_at ? `<button class="btn sm" data-unpend="${x.id}" title="결제를 시작만 하고 끝내지 않았을 때">결제 중 풀기</button>` : ''}${x.paid_at ? `<button class="btn sm" data-unpay="${x.id}">취소</button>` : `<button class="btn sm primary" data-pay="${x.id}">✓ 냄</button>${r.parent_phone ? `<a class="btn sm" href="#" data-fsms="${x.id}">📱</a>` : ''}`}
           ${isHead() ? `<button class="btn sm" data-fdel="${x.id}">제외</button>` : ''}</span></div>`).join('') || empty('청구 대상이 없어요')}
-      ${isHead() ? `<p style="margin-bottom:0"><button class="btn sm danger" id="feedel">이 ${kind === 'tuition' ? '수강료' : '교재비'} 삭제</button></p>` : ''}</div>` : `<div class="card">${empty(kind === 'tuition' ? '아직 수강료 항목이 없어요' : '아직 교재비가 없어요')}</div>`}`;
+      ${isHead() ? `<p style="margin-bottom:0"><button class="btn sm danger" id="feedel">이 ${kind === 'tuition' ? '수강료' : '교재비'} 삭제</button></p>` : ''}</div>` : `<div class="card">${empty(kind === 'tuition' ? '아직 수강료 항목이 없어요' : '아직 교재비가 없어요')}</div>`}
+    <details class="card"${fee ? '' : ' open'}><summary style="font-weight:700;cursor:pointer">＋ 새 ${kind === 'tuition' ? '수강료' : '교재비'} 만들기</summary><div style="margin-top:12px"><form id="ff" class="flex wrap" style="align-items:flex-end">
+      <label style="margin:0;flex:1;min-width:150px">항목<input name="title" placeholder="${kind === 'tuition' ? '예: 1월 수강료 (제목에 \'수강료\'를 넣어 주세요)' : '예: 11월 매무새 교재비'}" required></label>
+      <label style="margin:0">금액(원)<input name="amount" type="number" min="0" step="100" style="width:120px" required></label>
+      <label class="inline" style="margin:0 0 10px"><input type="checkbox" name="online"> 💳 앱에서 결제 받기 (카드·계좌 입금)</label>
+      <button class="btn primary">만들기</button></form>
+      <p class="small muted" style="margin-bottom:0">재원생 전원에게 청구돼요. 낼 필요 없는 학생은 만든 뒤 '제외'를 누르면 돼요. 학부모 화면에만 보여요. <b>💳 카드 결제</b>를 켜면 학생·학부모 화면에 결제 버튼이 생기고, 둘 중 한 명만 결제할 수 있어요.</p></div></details>`;
   main.querySelectorAll('[data-fkind]').forEach(b => b.onclick = () => { try { sessionStorage.setItem('feeKind', b.dataset.fkind); } catch (e) {}
-    const first = fees.find(f => (b.dataset.fkind === 'tuition') === isTuition(f)); location.hash = `/t/records/${cls.id}/fees${first ? '/' + first.id : ''}`; if (!first) route(); });
+    const first = fees.find(f => (b.dataset.fkind === 'tuition') === isTuition(f)); location.hash = `/t/fees/${cls.id}${first ? '/' + first.id : ''}`; if (!first) route(); });
   // 🔍 이름 검색: 모든 반에서 그 학생의 교재비·수강료와 ✓ 냄 버튼
   let fsT = null;
   const drawSearch = async () => {
@@ -3905,7 +3943,7 @@ async function recFees(main, head, cls, B, feeId) {
     const nf = await q(sb.from('fees').insert({ class_id: cls.id, title: f.title.value.trim(), amount: +f.amount.value, online_pay: f.online.checked }).select().single());
     const targets = B.roster.filter(r => r.status === '재원');
     if (targets.length) await q(sb.from('fee_items').insert(targets.map(r => ({ fee_id: nf.id, roster_id: r.id }))));
-    toast('교재비를 만들었어요'); location.hash = `/t/records/${cls.id}/fees/${nf.id}`;
+    toast('교재비를 만들었어요'); location.hash = `/t/fees/${cls.id}/${nf.id}`;
   };
   if (cls.academy_pay) {
     const acs = await q(sb.from('academy_consents').select('*').in('roster_id', B.roster.map(r => r.id))).catch(() => []);
@@ -3963,7 +4001,7 @@ async function recFees(main, head, cls, B, feeId) {
     if (up && confirm('결제 중 상태를 풀까요?\n풀면 학생·학부모가 결제를 처음부터 다시 할 수 있어요.\n(혹시 결제창이 열려 있으면 페이앱 상점관리자에서 그 요청을 취소해 주세요)')) {
       await q(sb.from('fee_items').update({ pay_status: 'cancelled' }).eq('id', up.dataset.unpend).in('pay_status', ['pending', 'bank_wait'])); route(); }
     if (dl && confirm('이 학생을 이번 교재비 청구에서 뺄까요?')) { await q(sb.from('fee_items').delete().eq('id', dl.dataset.fdel)); route(); }
-    if (ev.target.id === 'feedel' && confirm(`'${fee.title}' 교재비를 통째로 지울까요?`)) { await q(sb.from('fees').delete().eq('id', fee.id)); location.hash = `/t/records/${cls.id}/fees`; }
+    if (ev.target.id === 'feedel' && confirm(`'${fee.title}' 교재비를 통째로 지울까요?`)) { await q(sb.from('fees').delete().eq('id', fee.id)); location.hash = `/t/fees/${cls.id}`; }
   });
 }
 function feeSms(ev, its, fee, B) {
