@@ -968,12 +968,12 @@ async function sHome() {
   const main = layout('/');
   const [d, S] = await Promise.all([loadStudentData(), loadSettings().catch(() => ({}))]);
   state.myBook = null;
-  const [book, fee, notes, sw, due, pask] = await Promise.all([myBookCard(uid(), 'student').catch(() => ''), feePayCard(uid(), 'student').catch(() => ''), noticeCard([state.profile.class_id]).catch(() => ''), classSwitchBar().catch(() => ''), studentDueCard().catch(() => ''), parentPhoneAsk().catch(() => '')]);
+  const [book, fee, notes, sw, due, pask, acc] = await Promise.all([myBookCard(uid(), 'student').catch(() => ''), feePayCard(uid(), 'student').catch(() => ''), noticeCard([state.profile.class_id]).catch(() => ''), classSwitchBar().catch(() => ''), studentDueCard().catch(() => ''), parentPhoneAsk().catch(() => ''), myAccessCard().catch(() => '')]);
   const todoV = d.videos.filter(v => !d.pm[v.id]?.completed);
   const todoA = d.assignments.filter(a => !d.asgDone(a));
   const graded = Object.values(d.sm).filter(s => s.graded_at && !d.ctx.asg[s.assignment_id]);
   main.innerHTML = `${installBanner()}<div id="pushbar"></div><div class="hello">${greetKind(state.myBook) === 'perfect' ? '<span class="hello-star"><img src="icons/emblem.png" alt=""><i>✨</i></span>' : '<img src="icons/emblem.png" alt="">'}<h1 class="page" style="margin:0">${esc(state.profile.full_name)} 학생,<br>${esc(greetingFor(S, state.myBook))}</h1></div>
-    ${pask}${sw}${videoOpenCard()}${due}${fee}${notes}${weekVideoBox(d)}${book}
+    ${pask}${sw}${acc}${videoOpenCard()}${due}${fee}${notes}${weekVideoBox(d)}${book}
     <div class="grid stats">
       ${stat(`${d.videos.length - todoV.length} / ${d.videos.length}`, '완료한 영상')}
       ${stat(todoA.length, '제출할 숙제')}
@@ -984,7 +984,7 @@ async function sHome() {
     <div class="card"><h2>제출할 숙제</h2>${todoA.length ? todoA.map(a => assignRow(a, null, '#/assignment/' + a.id, d.ctx.asg[a.id])).join('') : empty('제출할 숙제가 없어요! 🎉')}</div>
     ${graded.length ? `<div class="card"><h2>최근 채점 결과</h2>${graded.sort((x, y) => new Date(y.graded_at) - new Date(x.graded_at)).slice(0, 5)
       .map(s => { const a = d.assignments.find(x => x.id === s.assignment_id); return a ? assignRow(a, s, '#/assignment/' + a.id) : ''; }).join('')}</div>` : ''}`;
-  fillPushBar(); wireFeePay(main); wireClassSwitch(main);
+  fillPushBar(); wireFeePay(main); wireClassSwitch(main); wireExtReq(main);
   main.querySelector('#ppsave')?.addEventListener('click', async ev => {
     const btn = ev.currentTarget; busy(btn, true, '저장 중…');
     const { error } = await sb.rpc('set_my_parent_phone', { p_phone: main.querySelector('#ppin').value });
@@ -1009,6 +1009,57 @@ function wireClassSwitch(root) {
     state.profile.class_id = b.dataset.swcls;
     state.classes = await fetchAll('classes', '*', x => x.order('name')).catch(() => state.classes);
     toast(`${b.textContent} 반으로 바꿨어요`); route();
+  });
+}
+
+// 🗓️ 온라인 반 수강 기간 (수강료 결제 후 한 달, 기간이 지나거나 결제 전이면 영상·숙제 잠김)
+const EXT_PRICE = 80000, BANK_LINE = '국민은행 01093704009341 (예금주 송지희 국어)';
+const kstToday = () => new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10);
+const mdW = iso => { const d = new Date(iso + 'T00:00:00Z'); return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일(${'일월화수목금토'[d.getUTCDay()]})`; };
+const dayDiff = (a, b) => Math.round((new Date(b + 'T00:00:00Z') - new Date(a + 'T00:00:00Z')) / 864e5);
+const addMonth = iso => { const d = new Date(iso + 'T00:00:00Z'); const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate())); t.setUTCDate(t.getUTCDate() - 1); return t.toISOString().slice(0, 10); };
+function accessState(r, cls) {
+  if (!cls?.video_open || !r) return null;
+  const today = kstToday();
+  if (!r.access_until) return { kind: 'unpaid' };
+  const left = dayDiff(today, r.access_until);
+  return { kind: left < 0 ? 'ended' : left <= 7 ? 'soon' : 'ok', left, from: r.access_from, until: r.access_until };
+}
+function extBox(r, st, who, cls) {
+  if (cls?.academy_pay && !r.direct_pay) return `<div class="small" style="margin-top:6px">연장 문의는 카카오톡 "송지희 국어" 채널로 해 주세요.</div>`;
+  const until = st.kind === 'ended' ? null : st.until;
+  const next = until ? addMonth(new Date(new Date(until + 'T00:00:00Z').getTime() + 864e5).toISOString().slice(0, 10)) : null;
+  return `<div class="small" style="margin-top:6px">한 달 더 들으려면 <b>연장 ${EXT_PRICE.toLocaleString()}원</b>을 결제해 주세요. ${next ? `결제가 확인되면 <b>${mdW(next)}</b>까지 연장됩니다.` : '결제가 확인된 날부터 한 달 동안 다시 열립니다.'}</div>
+    <div class="small" style="background:#f6f4ef;border-radius:10px;padding:10px 12px;margin-top:8px"><b>카드</b> 아래 버튼을 누르면 카드 결제 링크를 카카오톡으로 보내 드려요.<br><b>계좌이체</b> ${BANK_LINE}<br><span class="muted">입금자명은 학생 이름으로 해 주세요.</span></div>
+    <div class="flex wrap" style="gap:6px;margin-top:8px">${r.extend_req_at ? `<span class="small" style="color:var(--primary);font-weight:700">✓ 연장 결제 링크를 요청했어요. 곧 카카오톡으로 보내 드려요.</span>` : `<button class="btn sm primary" data-extreq>💳 카드 결제 링크 받기</button><button class="btn sm" data-extreq="bank">🏦 계좌로 입금했어요</button>`}</div>
+    <div class="small muted" style="margin-top:8px">연장분 환불: 연장 시작 전에는 전액, 시작 후에는 수강한 부분을 빼고 환불합니다.</div>`;
+}
+function accessCardHtml(r, cls, who, name) {
+  const st = accessState(r, cls); if (!st) return '';
+  const nm = name ? `${esc(name)} 학생 ` : '';
+  if (st.kind === 'unpaid') return who === 'parent' ? '' : `<div class="card" style="border:2px solid var(--bad)">🔒 <b>수강료 결제가 확인되면 영상과 숙제가 열려요</b><div class="small muted" style="margin-top:4px">결제하신 날부터 한 달 동안 들을 수 있어요. 결제 문의는 카카오톡 "송지희 국어" 채널로 해 주세요.</div></div>`;
+  if (st.kind === 'ok') return who === 'parent' ? '' : `<div class="card">🗓️ <b>수강 기간</b> ${mdW(st.from)} ~ <b>${mdW(st.until)}</b><div class="small muted" style="margin-top:2px">남은 기간 ${st.left + 1}일</div></div>`;
+  if (st.kind === 'soon') return `<div class="card" style="border:2px solid var(--warn);background:#fffaf0">⏰ <b>${nm}수강 기간이 ${mdW(st.until)}에 끝나요</b> (${st.left ? st.left + '일 남음' : '오늘까지'})${extBox(r, st, who, cls)}</div>`;
+  return `<div class="card" style="border:2px solid var(--bad);background:#fff8f7">🔒 <b>${nm}수강 기간이 ${mdW(st.until)}에 끝났어요</b><div class="small" style="margin-top:4px">영상과 숙제는 연장 결제 후 다시 열려요.</div>${extBox(r, st, who, cls)}</div>`;
+}
+async function myAccessCard() {
+  const cls = state.classes.find(x => x.id === state.profile.class_id); if (!cls?.video_open) return '';
+  const r = await q(sb.from('roster').select('id,direct_pay,access_from,access_until,extend_req_at').eq('profile_id', uid()).eq('class_id', cls.id).eq('status', '재원').maybeSingle());
+  return accessCardHtml(r, cls, 'student');
+}
+async function kidsAccessCards() {
+  if (!state.kids?.length) return '';
+  const ro = await q(sb.from('roster').select('id,name,class_id,direct_pay,access_from,access_until,extend_req_at,class:class_id(video_open,academy_pay)').in('profile_id', state.kids.map(k => k.id)).eq('status', '재원'));
+  return ro.map(r => accessCardHtml(r, { video_open: r.class?.video_open, academy_pay: r.class?.academy_pay }, 'parent', r.name.replace(/\d+$/, ''))).join('');
+}
+function wireExtReq(root) {
+  root.addEventListener('click', async e => {
+    const b = e.target.closest('[data-extreq]'); if (!b) return;
+    busy(b, true, '보내는 중…');
+    const { error } = await sb.rpc('request_extension');
+    busy(b, false);
+    if (error) return toast(error.message || '요청하지 못했어요', 'err');
+    toast(b.dataset.extreq === 'bank' ? '입금 확인 후 연장해 드려요' : '결제 링크를 곧 보내 드려요'); route();
   });
 }
 // 📅 온라인 반: 영상 공개일 안내 (첫 공개일부터 매주 같은 요일 3강씩, 총 4회)
@@ -1055,9 +1106,11 @@ async function sVideos() {
     cards.push(`<a class="vcard" href="#/video/${nextP.id}">${thumb(parts[0], doneN === parts.length)}<div class="body">
       <div class="row-title">${esc(groupTitle(v.title))}</div>${vNoteLine(v)}<div class="bar" style="margin-top:6px"><i style="width:${pct}%"></i></div></div></a>`);
   }
-  main.innerHTML = `<h1 class="page">수업 영상</h1>${weekVideoBox(d)}
+  const acc = await myAccessCard().catch(() => '');
+  main.innerHTML = `<h1 class="page">수업 영상</h1>${acc}${weekVideoBox(d)}
     ${d.videos.length ? `<div class="vgrid">${cards.join('')}</div>`
       : `<div class="card">${empty('아직 올라온 영상이 없어요')}</div>`}`;
+  wireExtReq(main);
 }
 
 async function sVideo(id) {
@@ -1998,8 +2051,8 @@ async function parentRoute([a, b]) {
 }
 async function pHome() {
   const main = layout('/');
-  const [reports, feeHint] = await Promise.all([Promise.all(state.kids.map(k => loadReport(k.id).catch(() => null))), parentFeeHint().catch(() => '')]);
-  main.innerHTML = `${installBanner()}<div id="pushbar"></div>${feeHint}
+  const [reports, feeHint, kacc] = await Promise.all([Promise.all(state.kids.map(k => loadReport(k.id).catch(() => null))), parentFeeHint().catch(() => ''), kidsAccessCards().catch(() => '')]);
+  main.innerHTML = `${installBanner()}<div id="pushbar"></div>${feeHint}${kacc}
     <div class="hello"><img src="icons/emblem.png" alt=""><h1 class="page" style="margin:0">${esc(state.profile.full_name)}님, 안녕하세요</h1></div>
     ${state.kids.length ? reports.map((r, i) => { const k = state.kids[i]; if (!r) return '';
       const st = r.study || {}, cats = (r.categories || []).slice(0, 3);
@@ -2012,6 +2065,7 @@ async function pHome() {
         </div></a>`; }).join('') : `<div class="card">${empty('아직 연결된 자녀가 없어요. 아래에서 자녀 연결 코드를 넣어 주세요.')}</div>`}
     <div class="card"><details ${state.kids.length ? '' : 'open'}><summary style="font-weight:700">＋ 자녀 추가 연결</summary>
       <form id="lf" class="flex wrap" style="margin-top:12px"><input name="code" placeholder="자녀 연결 코드 (자녀 앱의 '내 성적'에 있어요)" style="max-width:320px;text-transform:uppercase" required><button class="btn primary">연결</button></form></details></div>`;
+  wireExtReq(main);
   fillPushBar();
   const lf = document.getElementById('lf');
   lf.onsubmit = async e => { e.preventDefault();
@@ -3583,6 +3637,10 @@ async function tRoster(cid, mode) {
   const issues = r => [!r.profile_id && '학생 미가입', r.profile_id && pm[r.profile_id] && pm[r.profile_id].status !== 'approved' && '학생 승인 대기', !(par[r.id] || []).length && '학부모 미연결'].filter(Boolean);
   const nIssue = active.filter(r => issues(r).length).length, free = active.filter(r => !r.profile_id);
   const sel = new Set();
+  const accRow = r => { if (!cls.video_open) return ''; const st = accessState(r, cls);
+    const tag = st.kind === 'unpaid' ? badge('미결제', 'bad') : st.kind === 'ended' ? badge('기간 끝남', 'bad') : st.kind === 'soon' ? badge(st.left ? st.left + '일 남음' : '오늘까지', 'warn') : badge('수강 중', 'ok');
+    return `<div class="small muted" style="margin-top:3px">${st.from ? `${st.from.slice(5).replace('-', '/')} ~ ${st.until.slice(5).replace('-', '/')}` : '결제 전'} ${tag}${r.extend_req_at ? ` <b style="color:var(--warn)">연장 링크 요청 ${fmtDate(r.extend_req_at)}</b>` : ''}
+      <span style="white-space:nowrap">${st.until ? `<button class="btn sm" data-ext1="${r.id}">+1개월</button>` : ''}<button class="btn sm" data-accset="${r.id}">날짜 지정</button></span></div>`; };
   main.innerHTML = head + `
     ${extra.length ? `<div class="card" style="border:2px solid var(--bad)"><b>⚠️ 명단에 없는 가입자 ${extra.length}명</b><div class="small muted">반 코드로 가입했지만 명단에 없어요</div>
       ${extra.map(p => `<div class="flex between" style="gap:8px;padding:8px 0;border-bottom:1px solid var(--line)"><span><b>${esc(p.full_name || '')}</b> <span class="small muted">${fmtDate(p.created_at, false)} 가입${p.status !== 'approved' ? ' · 승인 대기' : ''}</span></span>
@@ -3591,7 +3649,7 @@ async function tRoster(cid, mode) {
       ${active.map(r => { const is = issues(r);
         return `<div class="flex" style="gap:10px;padding:10px 0;border-bottom:1px solid var(--line);align-items:center"><input type="checkbox" data-sel="${r.id}" style="width:auto">
           <div style="flex:1;min-width:0"><a href="${r.profile_id ? '#/t/student/' + r.profile_id : '#/t/roster/' + cid + '/edit'}"><b>${esc(r.name)}</b></a> <span class="small muted">${esc((r.memo || '').split('·')[0].trim())}${r.mode === '인강' ? ' · 인강' : ''}</span>
-            ${is.length ? `<div style="margin-top:2px">${is.map(x => badge(x, 'bad')).join(' ')}</div>` : ''}</div>
+            ${is.length ? `<div style="margin-top:2px">${is.map(x => badge(x, 'bad')).join(' ')}</div>` : ''}${accRow(r)}</div>
           <button class="btn sm" data-bell="${r.id}" title="알림 켠 사람은 앱 알림, 꺼진 사람은 문자">🔔</button></div>`; }).join('') || empty('명단이 비어 있어요')}
       <p class="small muted" style="margin:8px 0 0">🔔 하나로: 알림 켠 사람은 앱 알림, 꺼진 사람·미가입은 문자로 보내요 · 이름을 누르면 학생 한 명 모아보기</p></div>
     <div id="rbulk"></div>
@@ -3611,6 +3669,22 @@ async function tRoster(cid, mode) {
     if (t.id === 'rsend') return send(active.filter(r => sel.has(r.id)));
     if (t.id === 'rclr') { sel.clear(); main.querySelectorAll('[data-sel]').forEach(c => c.checked = false); return drawBulk(); }
     if (t.id === 'rcode') return copy(cls.join_code || '');
+    const e1 = t.closest('[data-ext1]'), es = t.closest('[data-accset]');
+    if (e1) { const r = active.find(x => x.id === e1.dataset.ext1); const today = kstToday();
+      const base = r.access_until >= today ? r.access_until : null;
+      const from = base ? r.access_from : today, start = base ? new Date(new Date(base + 'T00:00:00Z').getTime() + 864e5).toISOString().slice(0, 10) : today, until = addMonth(start);
+      if (!confirm(`${r.name} 수강 기간을 ${mdW(until)}까지 연장할까요?`)) return;
+      await q(sb.from('roster').update({ access_from: from, access_until: until, extend_req_at: null }).eq('id', r.id)); toast('연장했어요'); return route(); }
+    if (es) { const r = active.find(x => x.id === es.dataset.accset); const def = r.access_from || (cls.video_open > kstToday() ? cls.video_open : kstToday());
+      const m = modal(`<h2>${esc(r.name)} 수강 기간</h2><label>시작일<input type="date" id="af" value="${def}"></label><label>종료일<input type="date" id="au" value="${r.access_until || addMonth(def)}"></label>
+        <p class="small muted">시작일을 바꾸면 종료일이 한 달 뒤로 맞춰져요. 학원 결제반은 학원 결제를 확인한 뒤 열어 주세요.</p>
+        <div class="flex" style="gap:8px"><button class="btn primary" id="aok">저장</button>${r.access_until ? '<button class="btn danger" id="aclr">기간 지우기(잠금)</button>' : ''}<button class="btn" data-close>닫기</button></div>`);
+      m.querySelector('#af').onchange = ev => { m.querySelector('#au').value = addMonth(ev.target.value); };
+      m.querySelector('#aok').onclick = async () => { const f = m.querySelector('#af').value, u = m.querySelector('#au').value; if (!f || !u || u < f) return toast('날짜를 확인해 주세요', 'err');
+        await q(sb.from('roster').update({ access_from: f, access_until: u, extend_req_at: null }).eq('id', r.id)); m.remove(); toast('수강 기간을 저장했어요'); route(); };
+      const c = m.querySelector('#aclr'); if (c) c.onclick = async () => { if (!confirm('기간을 지우면 이 학생은 영상·숙제가 잠겨요. 지울까요?')) return;
+        await q(sb.from('roster').update({ access_from: null, access_until: null }).eq('id', r.id)); m.remove(); toast('기간을 지웠어요'); route(); };
+      return; }
     const xo = t.closest('[data-xout]'), xl = t.closest('[data-xlink]');
     if (xo) { const p = pm[xo.dataset.xout]; if (!confirm(`${p.full_name}을(를) ${cls.name}에서 뺄까요?\n계정은 남지만 이 반의 영상·숙제·알림이 안 보여요.`)) return;
       await q(sb.from('profiles').update({ class_id: null }).eq('id', p.id)); toast('반에서 뺐어요'); return route(); }
