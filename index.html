@@ -597,6 +597,7 @@ function layout(active) {
   const p = state.profile, T = isStaff(), P = p.role === 'parent';
   const items = P ? [['/', '홈'], ...(state.kids || []).map(k => ['/child/' + k.id, k.full_name])] : T
     ? [['/t/fees', '💰 교재비·수강료'], ['/t', '🏠 홈'], ['/t/records', '📋 수업 기록'], ['/t/roster', '👥 학생'], ['/t/videos', '📚 수업 자료'], ['/t/qna', '❓ 질문']]
+    : qnaClass(p.class_id) ? [['/', '홈'], ['/qna', '질문']]
     : [['/', '홈'], ['/videos', '수업 영상'], ['/assignments', '숙제'], ['/vocab', '테스트'], ['/qna', '질문'], ['/report', '내 성적']];
   $app.innerHTML = `<div class="layout">
     <aside class="side"><img src="icons/emblem.png" alt="송지희 국어" class="m-logo"><div class="brand"><img src="icons/logo-horizontal.png" alt="${esc(SITE_NAME)}">${VERSION_TAG ? `<small>${VERSION_TAG}</small>` : ''}</div>
@@ -890,8 +891,11 @@ async function mountPlayer(v, tracker) {
 /* =====================================================================
    학생 화면
    ===================================================================== */
+// 💬 질문 전용 반 (예: 러셀 귀염둥이들): 홈·질문만 보여요
+const qnaClass = cid => (state.classes || []).find(c => c.id === cid && c.qna_only) || null;
 async function studentRoute([a, b, c]) {
   if (a === 't') { location.hash = '/'; return; }
+  if (qnaClass(state.profile.class_id) && a && a !== 'qna') { location.hash = '/'; return; }
   if (!a) return sHome();
   if (a === 'videos') return sVideos();
   if (a === 'video') return sVideo(b);
@@ -972,6 +976,15 @@ document.addEventListener('click', e => {
 });
 async function sHome() {
   const main = layout('/');
+  const qc = qnaClass(state.profile.class_id);
+  if (qc) { // 질문 전용 반: 인사 문구·미흡·숙제·영상 없이 안내만
+    const notes = await noticeCard([qc.id]).catch(() => '');
+    main.innerHTML = `${installBanner()}<div id="pushbar"></div><div class="hello"><img src="icons/emblem.png" alt=""><h1 class="page" style="margin:0">${esc(state.profile.full_name)} 학생,<br>반가워요!</h1></div>
+      <div class="card" style="text-align:center;padding:30px 20px"><div style="font-size:40px;line-height:1">💛</div>
+        <p class="pre" style="font-size:19px;font-weight:700;line-height:1.7;margin:14px 0 20px">${esc(qc.qna_msg || '언제든 질문 가능합니다.')}</p>
+        <a class="btn primary" href="#/qna">❓ 질문하러 가기</a></div>${notes}`;
+    fillPushBar(); return;
+  }
   const [d, S] = await Promise.all([loadStudentData(), loadSettings().catch(() => ({}))]);
   state.myBook = null;
   const [book, fee, notes, sw, due, pask, acc] = await Promise.all([myBookCard(uid(), 'student').catch(() => ''), feePayCard(uid(), 'student').catch(() => ''), noticeCard([state.profile.class_id]).catch(() => ''), classSwitchBar().catch(() => ''), studentDueCard().catch(() => ''), parentPhoneAsk().catch(() => ''), myAccessCard().catch(() => '')]);
@@ -2051,7 +2064,7 @@ async function loadKids() {
 }
 async function parentRoute([a, b]) {
   state.kids = await loadKids();
-  if (a === 'child' && b) return pChild(b);
+  if (a === 'child' && b) return qnaClass(state.kids.find(k => k.id === b)?.class_id) ? pHome() : pChild(b);
   if (a === 'fee-done') return feeDone();
   return pHome();
 }
@@ -2060,7 +2073,9 @@ async function pHome() {
   const [reports, feeHint, kacc] = await Promise.all([Promise.all(state.kids.map(k => loadReport(k.id).catch(() => null))), parentFeeHint().catch(() => ''), kidsAccessCards().catch(() => '')]);
   main.innerHTML = `${installBanner()}<div id="pushbar"></div>${feeHint}${kacc}
     <div class="hello"><img src="icons/emblem.png" alt=""><h1 class="page" style="margin:0">${esc(state.profile.full_name)}님, 안녕하세요</h1></div>
-    ${state.kids.length ? reports.map((r, i) => { const k = state.kids[i]; if (!r) return '';
+    ${state.kids.length ? reports.map((r, i) => { const k = state.kids[i]; const kq = qnaClass(k.class_id);
+      if (kq) return `<div class="card kid"><h2 style="margin:0">${esc(k.full_name)} <span class="muted small">${esc(kq.name)}</span></h2><p class="pre" style="margin:10px 0 0;font-weight:600">${esc(kq.qna_msg || '언제든 질문 가능합니다.')}</p></div>`;
+      if (!r) return '';
       const st = r.study || {}, cats = (r.categories || []).slice(0, 3);
       const vmiss = (r.categories || []).flatMap(c => c.tests).filter(t => studentInput(t) && t.raw == null).length, miss = st.overdue || 0;
       return `<a class="card kid" href="#/child/${k.id}"><div class="flex between wrap"><h2 style="margin:0">${esc(k.full_name)} <span class="muted small">${esc(r.student.class || '')}</span></h2><span class="small" style="color:var(--primary);font-weight:700">성적표 보기 →</span></div>
