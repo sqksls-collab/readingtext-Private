@@ -658,6 +658,12 @@ function renderSignup() {
       <button class="btn primary w100">가입하기</button></form>
     <p class="center muted small" style="margin-top:18px">이미 계정이 있나요? <a href="#/">로그인</a></p></div></div>`;
   const f = document.getElementById('f');
+  // 홈페이지 신청 완료 화면에서 넘어온 경우 이름·반 코드·연락처 미리 채우기
+  try { const qp = new URLSearchParams(location.search);
+    if (qp.get('n')) f.full_name.value = qp.get('n').slice(0, 30);
+    if (qp.get('c')) f.class_code.value = qp.get('c').replace(/[^A-Za-z0-9]/g, '').slice(0, 12).toUpperCase();
+    if (qp.get('p')) f.phone.value = qp.get('p').replace(/[^0-9-]/g, '').slice(0, 13);
+  } catch (_) {}
   document.querySelectorAll('.seg button').forEach(b => b.onclick = () => {
     role = b.dataset.role;
     document.querySelectorAll('.seg button').forEach(x => x.classList.toggle('on', x === b));
@@ -4174,26 +4180,24 @@ async function feePayCard(profileId, who) {
       <button class="btn primary" data-feepay="${x.id}">💳 ${x.pay_status === 'pending' ? '결제창 다시 열기' : '결제하기'}</button></div>`;
   };
   const open = items.some(x => !x.paid_at && !['paid', 'bank_wait', 'refunded'].includes(x.pay_status));
-  // 📝 학원 결제반(예비고2·문법반): 교재비 결제 후 수강료 결제 링크 받을 번호 + 학원 전달 동의
+  // 📝 학원 결제반(예비고2·문법반): 수강료 결제 링크 받을 번호 + 학원 전달 동의 (교재비와 별개)
   const acCard = acRo.map(r => {
-    const paid = all.some(x => x.roster_id === r.id && x.fee?.ship && x.pay_status !== 'refunded' && (x.paid_at || x.pay_status === 'paid'));
-    if (!paid) return `<div class="card"><h2 style="margin-top:0">📝 ${esc(r.class.name)} 수강료 · 월 300,000원</h2>
-      <p class="small" style="margin:0">수강료는 출강 학원에서 결제 링크를 문자로 보내 드립니다. 방문 없이 링크로 결제하시면 됩니다.</p>
-      <p class="small muted" style="margin:4px 0 0">아래 교재비를 먼저 결제하시면 결제 링크를 신청할 수 있습니다.</p></div>`;
     const c = acs.find(a => a.roster_id === r.id);
-    if (c) return `<div class="card"><h2 style="margin-top:0">📝 ${esc(r.class.name)} 수강료</h2><p style="margin:0">${c.forwarded_at ? '학원에 전달했습니다. 학원에서 결제 링크가 문자로 갑니다.' : '신청이 접수되었습니다. 학원에서 결제 링크가 문자로 갑니다.'}</p>
-      <p class="small muted" style="margin:4px 0 0">받을 번호 ${esc(c.phone.replace(/^(\d{3})(\d{3,4})(\d{4})$/, '$1-$2-$3'))} · <a href="#" data-acform="${r.id}">번호 바꾸기</a></p></div>`;
+    if (c) return `<div class="card"><h2 style="margin-top:0">📝 ${esc(r.class.name)} 수강료 · ${AC_PRICE}</h2><p style="margin:0">${c.forwarded_at ? '학원에 전달했습니다. 출강 학원에서 결제 링크가 문자로 갑니다.' : '신청이 접수되었습니다. 출강 학원에서 곧 결제 링크가 문자로 갑니다.'}</p>
+      <p class="small muted" style="margin:4px 0 0">받을 번호 ${esc(c.phone.replace(/^(\d{3})(\d{3,4})(\d{4})$/, '$1-$2-$3'))} · <a href="#" data-acform="${r.id}">번호 바꾸기</a></p>
+      <p class="small muted" style="margin:4px 0 0">교재비는 아래에서 따로 결제해 주세요. 주소까지 입력하셔야 교재가 발송됩니다.</p></div>`;
     return acForm(r);
   }).join('');
   return acCard + `<div class="card" style="${open ? 'border:2px solid var(--primary)' : ''}"><h2 style="margin-top:0">📚 교재비</h2>${items.map(row).join('')}
     ${open ? `<label class="inline small" style="margin:10px 0 0"><input type="checkbox" data-feeagree> <a href="#" data-feeterms="${items.some(x => x.fee?.ship) ? 'online' : ''}">판매·환불 안내와 개인정보 처리</a>를 확인했어요</label>
-      <p class="small muted" style="margin:6px 0 0">학부모님과 학생 중 한 명만 결제하면 됩니다. ${items.some(x => x.fee?.ship) ? `${SHIP_DEADLINE}까지 결제하고 배송지를 적어 주시면 개강 전에 택배로 받으실 수 있습니다. 이후 결제는 연휴로 배송이 늦어질 수 있습니다.` : '교재는 수업 시간에 나누어 드립니다.'}</p>` : ''}</div>`;
+      <p class="small muted" style="margin:6px 0 0">학부모님과 학생 중 한 명만 결제하면 됩니다. ${items.some(x => x.fee?.ship) ? `결제하고 배송지를 적어 주시면 순서대로 택배로 보내 드립니다. 연휴에는 배송이 조금 늦어질 수 있습니다.` : '교재는 수업 시간에 나누어 드립니다.'}</p>` : ''}</div>`;
 }
 const AC_NAME = '시대인재';
+const AC_PRICE = '4회 280,000원 (출강 학원 기준)';
 const SHIP_DEADLINE = '12월 23일(수)';
 function acForm(r) {
-  return `<div class="card" style="border:2px solid var(--primary)"><h2 style="margin-top:0">📝 ${esc(r.class.name)} 수강료 결제 링크 받기 · 월 300,000원</h2>
-    <p class="small" style="margin:0 0 8px">수강료는 출강 학원(${AC_NAME})에서 결제 링크를 문자로 보내 드립니다. 방문 없이 링크로 결제하시면 됩니다.</p>
+  return `<div class="card" style="border:2px solid var(--primary)"><h2 style="margin-top:0">📝 ${esc(r.class.name)} 수강료 결제 링크 받기 · ${AC_PRICE}</h2>
+    <p class="small" style="margin:0 0 8px">수강료는 출강 학원에서 결제 링크를 문자로 보내 드립니다. 방문 없이 링크로 결제하시면 됩니다.</p>
     <label style="margin:0">링크 받을 번호 <span class="muted small">(학부모님 번호 권장)</span><input data-acphone="${r.id}" inputmode="tel" placeholder="010-0000-0000"></label>
     <div class="small" style="background:var(--bg);border-radius:10px;padding:10px;margin:10px 0">
       <b>개인정보 제3자 제공 동의</b><br>· 제공받는 자: ${AC_NAME}<br>· 목적: 수강료 결제 링크 발송 및 수강 등록<br>· 항목: 학생 이름, 위 휴대폰 번호<br>· 보유 기간: 수강 종료 후 1년 또는 관련 법령에 따른 기간<br>· 동의하지 않으실 수 있으나, 이 경우 학원 결제 링크를 받을 수 없어 수강 등록이 어렵습니다.</div>
