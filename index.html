@@ -596,7 +596,7 @@ function subNav(active) {
 function layout(active) {
   const p = state.profile, T = isStaff(), P = p.role === 'parent';
   const items = P ? [['/', '홈'], ...(state.kids || []).map(k => ['/child/' + k.id, k.full_name])] : T
-    ? [['/t/fees', '💰 교재비·수강료'], ['/t', '🏠 홈'], ['/t/records', '📋 수업 기록'], ['/t/roster', '👥 학생'], ['/t/videos', '📚 수업 자료'], ['/t/qna', '❓ 질문']]
+    ? [['/t/fees', '💰 수강료·교재비'], ['/t', '🏠 홈'], ['/t/records', '📋 수업 기록'], ['/t/roster', '👥 학생'], ['/t/videos', '📚 수업 자료'], ['/t/qna', '❓ 질문']]
     : qnaClass(p.class_id) ? [['/', '홈'], ['/qna', '질문']]
     : [['/', '홈'], ['/videos', '수업 영상'], ['/assignments', '숙제'], ['/vocab', '테스트'], ['/qna', '질문'], ['/report', '내 성적']];
   $app.innerHTML = `<div class="layout">
@@ -3958,7 +3958,7 @@ const feeMsg = (f, name) => (f.message || '안녕하세요, 송지희국어입�
 async function tFees(cid, feeId) {
   const main = layout('/t/fees');
   const classes = state.classes;
-  if (!classes.length) { main.innerHTML = `<h1 class="page">교재비·수강료</h1><div class="card">${empty('먼저 반을 만들어 주세요.')}</div>`; return; }
+  if (!classes.length) { main.innerHTML = `<h1 class="page">수강료·교재비</h1><div class="card">${empty('먼저 반을 만들어 주세요.')}</div>`; return; }
   const [allFees, allItems] = await Promise.all([q(sb.from('fees').select('id,class_id,title')), q(sb.from('fee_items').select('fee_id,paid_at,pay_status,roster:roster_id(status)'))]);
   const isT = f => /수강료|교습비|원비/.test(f?.title || ''), fm = Object.fromEntries(allFees.map(f => [f.id, f]));
   const open = allItems.filter(x => fm[x.fee_id] && !x.paid_at && x.pay_status !== 'refunded' && x.roster?.status !== '퇴원');
@@ -3968,8 +3968,8 @@ async function tFees(cid, feeId) {
   try { localStorage.setItem('feeClass', cid); } catch (e) {}
   const cls = classes.find(c => c.id === cid), B = await loadClassBook(cid);
   const nB = open.filter(x => !isT(fm[x.fee_id])).length, nT = open.filter(x => isT(fm[x.fee_id])).length, nW = open.filter(x => x.pay_status === 'bank_wait').length;
-  const head = `<h1 class="page">교재비·수강료</h1>
-    <div class="card" style="padding:12px 14px"><b>전체 미납</b> <span class="small">📚 교재비 <b style="color:var(--bad)">${nB}명</b> · 💰 수강료 <b style="color:var(--bad)">${nT}명</b>${nW ? ` · 🏦 입금 확인 대기 <b>${nW}명</b>` : ''}</span></div>
+  const head = `<h1 class="page">수강료·교재비</h1>
+    <div class="card" style="padding:12px 14px"><b>전체 미납</b> <span class="small">💰 수강료 <b style="color:var(--bad)">${nT}명</b> · 📚 교재비 <b style="color:var(--bad)">${nB}명</b>${nW ? ` · 🏦 입금 확인 대기 <b>${nW}명</b>` : ''}</span></div>
     <div class="flex wrap" style="gap:6px;margin-bottom:12px">${classes.map(c => { const n = nCls(c.id);
       return `<a class="btn ${c.id === cid ? 'primary' : ''}" href="#/t/fees/${c.id}">${esc(c.name)}${n ? ` · 미납 ${n}` : allFees.some(f => f.class_id === c.id) ? ' ✓' : ''}</a>`; }).join('')}</div>`;
   return recFees(main, head, cls, B, feeId);
@@ -3979,7 +3979,7 @@ async function recFees(main, head, cls, B, feeId) {
   const items = fees.length ? await q(sb.from('fee_items').select('*').in('fee_id', fees.map(f => f.id))) : [];
   // 📚 교재비 / 💰 수강료 칸 나누기 (제목에 수강료·교습비·원비가 들어가면 수강료)
   const isTuition = f => /수강료|교습비|원비/.test(f.title || '');
-  let kind = fees.find(f => f.id === feeId) ? (isTuition(fees.find(f => f.id === feeId)) ? 'tuition' : 'book') : (sessionStorage.getItem('feeKind') || 'book');
+  let kind = fees.find(f => f.id === feeId) ? (isTuition(fees.find(f => f.id === feeId)) ? 'tuition' : 'book') : (sessionStorage.getItem('feeKind') || 'tuition');
   if (!fees.some(f => (kind === 'tuition') === isTuition(f)) && fees.length) kind = isTuition(fees[0]) ? 'tuition' : 'book';
   try { sessionStorage.setItem('feeKind', kind); } catch (e) {}
   const kfees = fees.filter(f => (kind === 'tuition') === isTuition(f));
@@ -3991,7 +3991,7 @@ async function recFees(main, head, cls, B, feeId) {
   const canShip = x => fee?.ship && x.ship_addr && !x.shipped_at && x.pay_status !== 'refunded' && (x.paid_at || x.pay_status === 'paid');
   main.innerHTML = head + `
     <div class="card" style="padding:12px 14px"><label style="margin:0">🔍 학생 이름으로 찾기 <span class="muted small">(모든 반의 교재비·수강료)</span><input id="fsearch" placeholder="예: 김서아" autocomplete="off"></label><div id="fsres"></div></div>
-    <div class="flex wrap" style="gap:6px;margin-bottom:12px">${[['book', '📚 교재비'], ['tuition', '💰 수강료']].map(([k, l]) => { const n = kUnpaid(k);
+    <div class="flex wrap" style="gap:6px;margin-bottom:12px">${[['tuition', '💰 수강료'], ['book', '📚 교재비']].map(([k, l]) => { const n = kUnpaid(k);
       return `<button class="btn ${k === kind ? 'primary' : ''}" data-fkind="${k}">${l}${n ? ` · 미납 ${n}` : ''}</button>`; }).join('')}</div>
     ${fee ? `<div class="flex wrap" style="gap:6px;margin-bottom:12px">${kfees.map(f => { const n = items.filter(x => x.fee_id === f.id && !x.paid_at && x.pay_status !== 'refunded').length;
       return `<a class="btn sm ${f.id === fee.id ? 'primary' : ''}" href="#/t/fees/${cls.id}/${f.id}">${esc(f.title)}${n ? ` · 미납 ${n}` : ' ✓'}</a>`; }).join('')}</div>
