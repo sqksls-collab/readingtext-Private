@@ -584,10 +584,10 @@ async function route() {
 // 선생님 메뉴 묶음: 👥 학생 = 명단·가입 승인·반 설정 / 📚 수업 자료 = 영상·숙제·테스트 / 🏠 홈 = 대시보드·미흡 현황
 const NAV_SUB = {
   '/t/roster': [['/t/roster', '명단'], ['/t/students', '가입 승인·학생 관리'], ['/t/classes', '반 설정']],
-  '/t/videos': [['/t/videos', '영상'], ['/t/assignments', '숙제'], ['/t/vocab', '테스트']],
+  '/t/videos': [['/t/videos', '영상'], ['/t/assignments', '숙제'], ['/t/vocab', '테스트'], ['/t/files', '자료실']],
   '/t': [['/t', '오늘 할 일'], ['/t/todo', '미흡 현황']]
 };
-const navGroup = a => ({ '/t/students': '/t/roster', '/t/classes': '/t/roster', '/t/assignments': '/t/videos', '/t/vocab': '/t/videos', '/t/todo': '/t' })[a] || a;
+const navGroup = a => ({ '/t/students': '/t/roster', '/t/classes': '/t/roster', '/t/assignments': '/t/videos', '/t/vocab': '/t/videos', '/t/files': '/t/videos', '/t/todo': '/t' })[a] || a;
 function subNav(active) {
   const g = navGroup(active), sub = NAV_SUB[g]; if (!sub) return '';
   const pend = g === '/t/roster' ? (state.pendingCount || 0) : 0;
@@ -598,7 +598,7 @@ function layout(active) {
   const items = P ? [['/', '홈'], ...(state.kids || []).map(k => ['/child/' + k.id, k.full_name])] : T
     ? [['/t/fees', '💰 수강료·교재비'], ['/t', '🏠 홈'], ['/t/records', '📋 수업 기록'], ['/t/roster', '👥 학생'], ['/t/videos', '📚 수업 자료'], ['/t/qna', '❓ 질문']]
     : qnaClass(p.class_id) ? [['/', '홈'], ['/qna', '질문']]
-    : [['/', '홈'], ['/videos', '수업 영상'], ['/assignments', '숙제'], ['/vocab', '테스트'], ['/qna', '질문'], ['/report', '내 성적']];
+    : [['/', '홈'], ['/videos', '수업 영상'], ['/assignments', '숙제'], ['/vocab', '테스트'], ['/files', '자료실'], ['/qna', '질문'], ['/report', '내 성적']];
   $app.innerHTML = `<div class="layout">
     <aside class="side"><img src="icons/emblem.png" alt="송지희 국어" class="m-logo"><div class="brand"><img src="icons/logo-horizontal.png" alt="${esc(SITE_NAME)}">${VERSION_TAG ? `<small>${VERSION_TAG}</small>` : ''}</div>
       <nav class="nav">${items.map(([h, l]) => `<a href="#${h}" class="${h === (T ? navGroup(active) : active) ? 'on' : ''}${h === '/t/fees' ? ' navmoney' : ''}">${l}</a>`).join('')}
@@ -903,6 +903,7 @@ async function studentRoute([a, b, c]) {
   if (a === 'assignment') return sAssignment(b);
   if (a === 'vocab') return b ? sVocab(b) : sVocabList();
   if (a === 'report') return sReport();
+  if (a === 'files') return sFiles();
   if (a === 'qna') return sQna(b);
   if (a === 'quiz') return sQuiz(b, c);
   if (a === 'fee-done') return feeDone();
@@ -2113,6 +2114,7 @@ async function teacherRoute([a, b, c, d, e, f]) {
   if (b === 'roster') return tRoster(c, d);
   if (b === 'fees') return tFees(c, d);
   if (b === 'qna') return tQna(c);
+  if (b === 'files') return tFiles();
   if (b === 'todo') return tTodo(c);
   if (b === 'quizzes') return c ? tQuizEdit(c) : tQuizList();
   if (b === 'preview') return tPreview(c, d);
@@ -2707,6 +2709,60 @@ async function saveAssignment(f, existing) {
   }
   if (existing) await q(sb.from('assignments').update(row).eq('id', existing.id));
   else await q(sb.from('assignments').insert(row));
+}
+
+/* ---------------- 자료실 (단어장 등 내려받기) ---------------- */
+const fileSize = b => b ? (b >= 1048576 ? MB(b) + 'MB' : Math.max(1, Math.round(b / 1024)) + 'KB') : '';
+async function sFiles() {
+  const main = layout('/files');
+  const rows = await fetchAll('library_files', '*', b => b.order('sort').order('created_at', { ascending: false }));
+  main.innerHTML = `<h1 class="page">자료실</h1>
+    <div class="card">${rows.length ? rows.map(f => `<div class="row"><div class="row-main"><div class="row-title">📄 ${esc(f.title)}</div>
+      <div class="row-sub">${esc(f.file_name || '')}${f.file_size ? ' · ' + fileSize(f.file_size) : ''}</div></div>
+      <button class="btn sm primary" data-dl="${f.id}">내려받기</button></div>`).join('') : empty('아직 올라온 자료가 없어요')}</div>
+    <p class="small muted">누르면 새 창에서 파일이 열려요. 열린 화면의 공유·저장 버튼으로 폰에 저장할 수 있어요.</p>`;
+  main.querySelectorAll('[data-dl]').forEach(b => b.onclick = () => { const f = rows.find(x => x.id === b.dataset.dl); if (f) openFile('materials', f.file_path); });
+}
+async function tFiles() {
+  const main = layout('/t/files');
+  const rows = await fetchAll('library_files', '*', b => b.order('sort').order('created_at', { ascending: false }));
+  const cls = (state.classes || []).filter(c => !c.qna_only);
+  const names = ids => (ids || []).map(id => className(id)).filter(Boolean).join(', ') || '-';
+  main.innerHTML = `<h1 class="page">자료실</h1>
+    <div class="card"><details ${rows.length ? '' : 'open'}><summary style="font-size:16px;font-weight:700">＋ 새 자료 올리기</summary>
+      <form id="lf" style="margin-top:16px">
+        <label>제목<input name="title" required placeholder="예: 고1 단어장 1~4회"></label>
+        <label>파일 <span class="muted">(PDF·한글·이미지 등, 50MB까지)</span><input type="file" name="file" required></label>
+        <div style="margin-bottom:12px"><div class="small" style="margin-bottom:6px"><b>보여 줄 반</b></div>
+          ${cls.map(c => `<label class="inline"><input type="checkbox" name="cls" value="${c.id}"> ${esc(c.name)}</label>`).join('')}</div>
+        <button class="btn primary">올리기</button></form></details></div>
+    <div class="card tbl-wrap">${rows.length ? `<table><thead><tr><th>제목</th><th>보여 줄 반</th><th>파일</th><th></th></tr></thead><tbody>
+      ${rows.map(f => `<tr><td><b>${esc(f.title)}</b></td><td class="small">${esc(names(f.class_ids))}</td>
+        <td class="small"><button class="linkbtn" data-open="${f.id}">${esc(f.file_name || '열기')}</button>${f.file_size ? ' · ' + fileSize(f.file_size) : ''}</td>
+        <td><button class="btn sm danger" data-del="${f.id}">삭제</button></td></tr>`).join('')}</tbody></table>` : empty('아직 올린 자료가 없어요')}</div>`;
+  const f = document.getElementById('lf');
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const file = f.file.files[0], ids = [...f.querySelectorAll('[name=cls]:checked')].map(x => x.value);
+    if (!file) return toast('파일을 골라 주세요', 'err');
+    if (!ids.length) return toast('보여 줄 반을 하나 이상 골라 주세요', 'err');
+    if (file.size > 50 * 1048576) return toast('50MB보다 큰 파일은 올릴 수 없어요', 'err');
+    const btn = f.querySelector('button'); busy(btn, true);
+    const path = `library/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${fileExt(file.name)}`;
+    try {
+      await q(sb.storage.from('materials').upload(path, file, { contentType: file.type || undefined }));
+      try { await q(sb.from('library_files').insert({ title: f.title.value.trim(), file_path: path, file_name: file.name, file_size: file.size, class_ids: ids })); }
+      catch (err) { await sb.storage.from('materials').remove([path]); throw err; }
+      toast('올렸어요'); route();
+    } catch (err) { busy(btn, false); }
+  };
+  main.querySelectorAll('[data-open]').forEach(b => b.onclick = () => { const x = rows.find(r => r.id === b.dataset.open); if (x) openFile('materials', x.file_path); });
+  main.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+    const x = rows.find(r => r.id === b.dataset.del); if (!x || !confirm(`'${x.title}' 자료를 지울까요? 학생 화면에서도 사라져요.`)) return;
+    await q(sb.from('library_files').delete().eq('id', x.id));
+    await sb.storage.from('materials').remove([x.file_path]);
+    toast('지웠어요'); route();
+  });
 }
 
 async function tAssignments() {
