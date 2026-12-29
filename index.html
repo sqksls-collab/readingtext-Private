@@ -105,7 +105,7 @@ a.row:hover{background:#fafbfd}
 .thumb .done{position:absolute;top:8px;right:8px}
 .vcard .body{padding:12px 14px}
 .player-wrap{position:relative;padding-top:56.25%;background:#000;border-radius:var(--r);overflow:hidden;margin-bottom:16px}
-.player-wrap iframe,.player-wrap video,.player-wrap #player{position:absolute;inset:0;width:100%;height:100%}
+.player-wrap iframe,.player-wrap video,.player-wrap #player{position:absolute;inset:0;width:100%;height:100%} .wmnote{background:#fff4f4;border:1px solid #f1c9c9;color:#8a2a3b;border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.5;margin:0 0 10px;word-break:keep-all} .player-wrap .wm{position:absolute;inset:-30%;z-index:5;pointer-events:none;user-select:none;display:flex;flex-wrap:wrap;align-content:center;justify-content:center;gap:var(--wmgap,70px) var(--wmgapx,110px);transform:rotate(-22deg);color:rgba(140,140,140,var(--wmop,.13));font-weight:800;font-size:clamp(11px,2.2vw,16px);text-shadow:0 0 1px rgba(255,255,255,.2);overflow:hidden} .player-wrap .wm span{white-space:nowrap} .player-wrap .fsb{position:absolute;z-index:6;right:10px;bottom:56px;background:rgba(0,0,0,.55);color:#fff;border:0;border-radius:8px;padding:6px 9px;font-size:13px;cursor:pointer} .player-wrap:fullscreen{padding-top:0;border-radius:0} .player-wrap:-webkit-full-screen{padding-top:0;border-radius:0}
 table{width:100%;border-collapse:collapse;font-size:14px}
 th,td{padding:10px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
 th{font-size:12px;color:var(--muted);font-weight:700;background:#fafbfd}
@@ -840,14 +840,37 @@ function loadYT() {
   });
   return ytReady;
 }
+// 🔏 학생 화면 영상 워터마크: 이름·번호 뒷자리를 배경처럼 흐리게 깔아요(움직이지 않음). 전체 화면은 워터마크가 함께 보이도록 자체 버튼으로.
+function addWatermark() {
+  const wrap = document.querySelector('.player-wrap'); if (!wrap || wrap.querySelector('.wm')) return;
+  const p = state.profile || {}; const ph = String(p.phone || '').replace(/\D/g, '').slice(-4);
+  const label = esc(`${p.full_name || ''}${ph ? ' · ' + ph : ''}`);
+  if (!wrap.previousElementSibling?.classList.contains('wmnote')) wrap.insertAdjacentHTML('beforebegin', '<div class="wmnote">🔏 이 영상에는 수강생 이름과 번호가 워터마크로 표시됩니다. 영상의 녹화·캡처·공유·재배포는 금지되며, 이를 어길 경우 저작권법에 따라 손해배상 청구 및 형사 처벌을 받을 수 있습니다.</div>');
+  const d = document.createElement('div'); d.className = 'wm'; d.innerHTML = `<span>${label}</span>`.repeat(40); wrap.appendChild(d);
+  // 진하기·간격·켜기/끄기는 app_settings 'video_wm'에서 읽어요 → 배포 없이 조절 ({"on":true,"opacity":0.13,"gap":70})
+  sb.from('app_settings').select('value').eq('key', 'video_wm').maybeSingle().then(({ data }) => {
+    let c = data?.value; try { if (typeof c === 'string') c = JSON.parse(c); } catch (e) { c = null; }
+    if (!c) return; if (c.on === false) { d.remove(); return; }
+    if (c.opacity != null) d.style.setProperty('--wmop', Math.min(.6, Math.max(0, +c.opacity)));
+    if (c.gap != null) { d.style.setProperty('--wmgap', (+c.gap) + 'px'); d.style.setProperty('--wmgapx', Math.round(+c.gap * 1.6) + 'px'); }
+  }).catch(() => {});
+  if (wrap.requestFullscreen || wrap.webkitRequestFullscreen) {
+    const b = document.createElement('button'); b.className = 'fsb'; b.type = 'button'; b.textContent = '⛶ 전체 화면';
+    b.onclick = () => { const fe = document.fullscreenElement || document.webkitFullscreenElement;
+      if (fe) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+      else (wrap.requestFullscreen || wrap.webkitRequestFullscreen).call(wrap); };
+    wrap.appendChild(b);
+  }
+}
 async function mountPlayer(v, tracker) {
+  if (tracker) addWatermark();
   const resumeAt = tracker && !tracker.completed && tracker.maxPos > 5 ? Math.floor(tracker.maxPos) : 0;
   if (v.source === 'youtube') {
     await loadYT();
     if (!document.getElementById('player')) return;
     const player = new YT.Player('player', {
       videoId: v.youtube_id,
-      playerVars: { rel: 0, playsinline: 1, modestbranding: 1, start: resumeAt },
+      playerVars: { rel: 0, playsinline: 1, modestbranding: 1, start: resumeAt, fs: tracker ? 0 : 1 },
       events: {
         onReady: () => tracker?.attach({
           getTime: () => player.getCurrentTime?.() || 0,
@@ -865,13 +888,22 @@ async function mountPlayer(v, tracker) {
     });
     if (!tracker) cleanup = () => { try { player.destroy(); } catch (e) {} };
   } else {
-    const { data, error } = await sb.storage.from('videos').createSignedUrl(v.file_path, 60 * 60 * 6);
+    const { data, error } = await sb.storage.from('videos').createSignedUrl(v.file_path, 60 * 60 * 2); // 재생 주소는 2시간만 유효(유출 방지) · 만료되면 아래에서 자동 갱신
     if (error) return toast('영상을 불러오지 못했어요: ' + error.message, 'err');
     const holder = document.getElementById('player');
     if (!holder) return;
-    holder.outerHTML = `<video id="player" controls playsinline controlslist="nodownload" preload="metadata"></video>`;
+    holder.outerHTML = `<video id="player" controls playsinline ${tracker ? 'disablepictureinpicture controlslist="nodownload nofullscreen"' : 'controlslist="nodownload"'} preload="metadata"></video>`;
     const video = document.getElementById('player');
     video.src = data.signedUrl;
+    // 시청 중 주소가 만료되면 새 주소로 바꾸고 보던 위치부터 이어서 재생
+    let renewing = false;
+    video.addEventListener('error', async () => {
+      if (renewing || !document.body.contains(video)) return; renewing = true;
+      const at = video.currentTime || 0, wasPlaying = !video.paused;
+      const r = await sb.storage.from('videos').createSignedUrl(v.file_path, 60 * 60 * 2).catch(() => null);
+      if (r?.data?.signedUrl) { video.src = r.data.signedUrl; video.addEventListener('loadedmetadata', () => { video.currentTime = at; if (wasPlaying) video.play().catch(() => {}); }, { once: true }); }
+      setTimeout(() => { renewing = false; }, 5000);
+    });
     video.oncontextmenu = e => e.preventDefault();
     if (tracker) {
       if (resumeAt) video.addEventListener('loadedmetadata', () => { video.currentTime = resumeAt; }, { once: true });
